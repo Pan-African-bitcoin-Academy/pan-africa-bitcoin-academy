@@ -627,10 +627,10 @@ export function SmartAlertsModal({ isOpen, onClose, currentBtcPrice = 85000 }: S
                     {settingsSaved ? (
                       <>
                         <Check className="h-4 w-4" />
-                        {language === 'ti' ? 'ተሓዚሉ!' : 'Saved!'}
+                        {language === 'ti' ? 'ተዓቂቡ' : 'Saved!'}
                       </>
                     ) : (
-                      language === 'ti' ? 'ቅንጅታት ሓዝ' : 'Save Settings'
+                      language === 'ti' ? 'ዓቅብ' : 'Save Settings'
                     )}
                   </button>
                 </>
