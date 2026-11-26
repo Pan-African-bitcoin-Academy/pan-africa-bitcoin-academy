@@ -1,3 +1,4 @@
+import type { Metadata } from 'next';
 import Link from 'next/link';
 import { notFound } from 'next/navigation';
 import { PageContainer } from '@/components/PageContainer';
@@ -66,6 +67,34 @@ async function getRegistrationCount(eventId: string): Promise<number> {
 type EventPageProps = {
   params: Promise<{ id: string }>;
 };
+
+export async function generateMetadata({ params }: EventPageProps): Promise<Metadata> {
+  const { id } = await params;
+  const event = await getEvent(id);
+
+  if (!event) {
+    return {
+      title: 'Event Not Found',
+    };
+  }
+
+  const description = event.description
+    ? event.description.slice(0, 160)
+    : `Join ${event.name} hosted by PanAfrican Bitcoin Academy.`;
+
+  return {
+    title: event.name,
+    description,
+    alternates: {
+      canonical: `/events/${encodeURIComponent(event.id)}`,
+    },
+    openGraph: {
+      title: `${event.name} | PanAfrican Bitcoin Academy`,
+      description,
+      url: `/events/${encodeURIComponent(event.id)}`,
+    },
+  };
+}
 
 export default async function EventDetailsPage({ params }: EventPageProps) {
   const { id } = await params;

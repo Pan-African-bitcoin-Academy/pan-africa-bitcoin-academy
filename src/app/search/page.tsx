@@ -1,6 +1,19 @@
+import type { Metadata } from 'next';
 import { Suspense } from 'react';
 import { PageContainer } from '@/components/PageContainer';
 import { SearchResults } from '@/components/SearchResults';
+
+export const metadata: Metadata = {
+  title: 'Search',
+  description: 'Search chapters, lessons, and blog posts at PanAfrican Bitcoin Academy.',
+  alternates: {
+    canonical: '/search',
+  },
+  robots: {
+    index: false,
+    follow: true,
+  },
+};
 
 type SearchPageProps = {
   searchParams: Promise<{ q?: string }>;

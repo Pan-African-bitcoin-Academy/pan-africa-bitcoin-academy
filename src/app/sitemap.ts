@@ -49,7 +49,8 @@ async function getPublishedBlogSitemapEntries(baseUrl: string): Promise<Metadata
         cover_image_url?: string | null;
       }) => {
         const segment = post.slug?.trim() || String(post.id);
-        const last = post.published_at ? new Date(post.published_at) : new Date();
+        const parsed = post.published_at ? new Date(post.published_at) : null;
+        const last = parsed && !isNaN(parsed.getTime()) ? parsed : new Date();
         const cover = toAbsoluteAssetUrl(baseUrl, post.cover_image_url);
         const row: MetadataRoute.Sitemap[number] = {
           url: `${baseUrl}/blog/${encodeURIComponent(segment)}`,
@@ -83,12 +84,15 @@ async function getPublicEventSitemapEntries(baseUrl: string): Promise<MetadataRo
 
     if (error || !rows?.length) return [];
 
-    return rows.map((e: { id: string; start_time?: string | null }) => ({
-      url: `${baseUrl}/events/${encodeURIComponent(e.id)}`,
-      lastModified: e.start_time ? new Date(e.start_time) : new Date(),
-      changeFrequency: 'weekly' as const,
-      priority: 0.75,
-    }));
+    return rows.map((e: { id: string; start_time?: string | null }) => {
+      const parsed = e.start_time ? new Date(e.start_time) : null;
+      return {
+        url: `${baseUrl}/events/${encodeURIComponent(e.id)}`,
+        lastModified: parsed && !isNaN(parsed.getTime()) ? parsed : new Date(),
+        changeFrequency: 'weekly' as const,
+        priority: 0.75,
+      };
+    });
   } catch {
     return [];
   }
@@ -123,12 +127,11 @@ export default async function sitemap(): Promise<MetadataRoute.Sitemap> {
     { path: '/impact', priority: 0.75, changeFrequency: 'monthly' },
     { path: '/donate', priority: 0.7, changeFrequency: 'monthly' },
     { path: '/events', priority: 0.85, changeFrequency: 'weekly' },
+    { path: '/dca', priority: 0.85, changeFrequency: 'weekly' },
     { path: '/flfl', priority: 0.85, changeFrequency: 'monthly' },
     { path: '/sponsor', priority: 0.65, changeFrequency: 'monthly' },
-    { path: '/scam', priority: 0.7, changeFrequency: 'monthly' },
     { path: '/cypher-punks', priority: 0.85, changeFrequency: 'monthly' },
     { path: '/crash-1929', priority: 0.85, changeFrequency: 'monthly' },
-    { path: '/search', priority: 0.55, changeFrequency: 'weekly' },
   ];
 
   const now = new Date();

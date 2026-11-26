@@ -1,7 +1,7 @@
 import { MetadataRoute } from 'next';
 
 export default function robots(): MetadataRoute.Robots {
-  const baseUrl = process.env.NEXT_PUBLIC_SITE_URL || 'https://panafricanbitcoin.com';
+  const baseUrl = (process.env.NEXT_PUBLIC_SITE_URL || 'https://panafricanbitcoin.com').replace(/\/$/, '');
 
   return {
     rules: [
@@ -18,6 +18,7 @@ export default function robots(): MetadataRoute.Robots {
           '/reset-password',
           '/verify-email',
           '/assignments/',
+          '/events/*/register',
         ],
       },
     ],

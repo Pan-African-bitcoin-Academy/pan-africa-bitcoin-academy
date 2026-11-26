@@ -1,8 +1,24 @@
+import type { Metadata } from 'next';
 import Link from 'next/link';
 import { PageContainer } from '@/components/PageContainer';
 import { AnimatedHeading } from '@/components/AnimatedHeading';
 import { supabaseAdmin } from '@/lib/supabase';
 import { Calendar as CalendarIcon, MapPin, Users } from 'lucide-react';
+
+export const metadata: Metadata = {
+  title: 'Bitcoin Events & Workshops',
+  description:
+    'Upcoming Bitcoin workshops, live classes, and community meetups hosted by PanAfrican Bitcoin Academy in Eritrea, Uganda, and online.',
+  alternates: {
+    canonical: '/events',
+  },
+  openGraph: {
+    title: 'Bitcoin Events & Workshops | PanAfrican Bitcoin Academy',
+    description:
+      'Upcoming Bitcoin workshops, live classes, and community meetups hosted by PanAfrican Bitcoin Academy.',
+    url: '/events',
+  },
+};
 
 interface Event {
   id: string;

@@ -99,9 +99,6 @@ export const metadata: Metadata = {
   creator: "Pan-African Bitcoin Academy",
   publisher: "Pan-African Bitcoin Academy",
   metadataBase: new URL(process.env.NEXT_PUBLIC_SITE_URL || 'https://panafricanbitcoin.com'),
-  alternates: {
-    canonical: '/', // Homepage canonical
-  },
   openGraph: {
     type: 'website',
     locale: 'en_US',
@@ -160,9 +157,9 @@ export const metadata: Metadata = {
     shortcut: '/favicon.ico',
   },
   verification: {
-    // Add your verification codes here when available
-    // google: 'your-google-verification-code',
-    // yandex: 'your-yandex-verification-code',
+    ...(process.env.NEXT_PUBLIC_GOOGLE_SITE_VERIFICATION
+      ? { google: process.env.NEXT_PUBLIC_GOOGLE_SITE_VERIFICATION }
+      : {}),
   },
 };
 
