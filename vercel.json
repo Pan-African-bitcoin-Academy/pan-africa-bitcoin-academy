@@ -1,1 +1,8 @@
-{}
+{
+  "crons": [
+    {
+      "path": "/api/cron/certificates-timestamp",
+      "schedule": "30 5 * * *"
+    }
+  ]
+}

@@ -6,6 +6,7 @@ import { sanitizeTextContent } from '@/lib/validation';
 import { requireStudent } from '@/lib/session';
 import { requireAdmin } from '@/lib/adminSession';
 import { sendAssignmentSubmissionNotificationEmail } from '@/lib/email';
+import { issueCertificateIfEligible } from '@/lib/certificates';
 import {
   canStudentSubmitOrReplace,
   getSubmissionPhase,
@@ -465,6 +466,17 @@ export async function POST(req: NextRequest) {
           ? 'Submitted — waiting for instructor approval.'
           : 'Not a match — review the material and try again.',
     };
+
+    if (
+      !isAdmin &&
+      getSubmissionPhase(assignment, submission as { status?: string; is_correct?: boolean; graded_at?: string }) === 'approved'
+    ) {
+      try {
+        await issueCertificateIfEligible(profile.id);
+      } catch (certificateError) {
+        console.error('[assignments/submit] Automatic certificate issuance check failed:', certificateError);
+      }
+    }
 
     return NextResponse.json({
       success: true,

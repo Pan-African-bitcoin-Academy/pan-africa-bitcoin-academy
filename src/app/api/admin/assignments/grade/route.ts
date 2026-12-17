@@ -2,6 +2,7 @@ import { NextRequest, NextResponse } from 'next/server';
 import { supabaseAdmin } from '@/lib/supabase';
 import { checkAndUnlockAchievements } from '@/lib/achievements';
 import { assignmentRequiresInstructorReview } from '@/lib/assignmentReview';
+import { issueCertificateIfEligible } from '@/lib/certificates';
 
 /**
  * POST /api/admin/assignments/grade
@@ -204,6 +205,12 @@ export async function POST(req: NextRequest) {
 
         // Check for achievements
         await checkAndUnlockAchievements(studentProfile.id, supabaseAdmin);
+      }
+
+      try {
+        await issueCertificateIfEligible(studentProfile.id);
+      } catch (certificateError) {
+        console.error('[admin/assignments/grade] Automatic certificate issuance check failed:', certificateError);
       }
     }
 

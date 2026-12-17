@@ -8,6 +8,7 @@ import { Download, Book, FileText, Calendar as CalendarIcon, Video, FileCheck, U
 import { toLocalCalendarDate } from '@/lib/calendarDate';
 import { DcaAccumulationWidget } from '@/components/DcaAccumulationWidget';
 import { AccountSecuritySection } from './dashboard/AccountSecuritySection';
+import { CertificatesPanel } from './CertificatesPanel';
 // Lazy load heavy components
 const Calendar = lazy(() => import('./Calendar').then(mod => ({ default: mod.Calendar })));
 const CertificateImageSection = lazy(() => import('./CertificateImageSection').then(mod => ({ default: mod.CertificateImageSection })));
@@ -1111,20 +1112,14 @@ export function StudentDashboard({ userData }: StudentDashboardProps) {
     !loadingAssignments && assignments.length > 0
       ? assignments.filter((a: any) => a.status === 'completed').length
       : assignmentsCompleted;
-  const requiredAttendance = 80; // 80%
-  const requiredSats = 500;
-  
   // Check each requirement
   const hasCompletedAllChapters = chaptersCompleted >= totalChapters;
   const hasCompletedAllAssignments =
     assignmentCertTotal > 0
       ? assignmentCertDone >= assignmentCertTotal
       : assignmentsCompleted >= fallbackAssignmentTotal;
-  const hasMetAttendance = attendance >= requiredAttendance;
-  const hasEarnedEnoughSats = satsEarned >= requiredSats;
-  const [examResult, setExamResult] = useState<{ score: number; totalQuestions: number; percentage: number; submittedAt: string } | null>(null);
-  const [examAccess, setExamAccess] = useState<{ hasAccess: boolean; chapter21Completed: boolean; hasAdminAccess: boolean; examCompleted: boolean; isAdmin?: boolean } | null>(null);
-  const [loadingExam, setLoadingExam] = useState(false);
+  const hasEarnedEnoughSats = satsEarned >= 500;
+  const [examAccess, setExamAccess] = useState<{ hasAccess: boolean; isAdmin?: boolean } | null>(null);
 
   // Fetch exam results and access
   useEffect(() => {
@@ -1203,64 +1198,22 @@ export function StudentDashboard({ userData }: StudentDashboardProps) {
 
   const fetchExamData = async () => {
     if (!userData?.profile?.email) return;
-    setLoadingExam(true);
     try {
-      const [accessRes, resultsRes] = await Promise.all([
-        fetch('/api/exam/check-access', {
-          method: 'POST',
-          headers: { 'Content-Type': 'application/json' },
-          body: JSON.stringify({ email: userData.profile.email }),
-        }),
-        fetch('/api/exam/results', {
-          method: 'POST',
-          headers: { 'Content-Type': 'application/json' },
-          body: JSON.stringify({ email: userData.profile.email }),
-        }),
-      ]);
-
+      const accessRes = await fetch('/api/exam/check-access', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ email: userData.profile.email }),
+      });
       const accessData = await accessRes.json();
-      const resultsData = await resultsRes.json();
-
       setExamAccess({
         hasAccess: accessData.hasAccess || false,
-        chapter21Completed: accessData.chapter21Completed || false,
-        hasAdminAccess: accessData.hasAdminAccess || false,
-        examCompleted: accessData.examCompleted || false,
         isAdmin: accessData.isAdmin || false,
       });
-
-      if (resultsData.completed) {
-        setExamResult({
-          score: resultsData.score,
-          totalQuestions: resultsData.totalQuestions,
-          percentage: resultsData.percentage,
-          submittedAt: resultsData.submittedAt,
-        });
-      }
     } catch (error) {
       console.error('Error fetching exam data:', error);
-    } finally {
-      setLoadingExam(false);
     }
   };
 
-  const examPassMark = examResult
-    ? Math.max(1, Math.ceil(examResult.totalQuestions * 0.7))
-    : Math.ceil(50 * 0.7);
-  const hasPassedFinalAssessment = examResult
-    ? examResult.score >= examPassMark
-    : false;
-  
-  // Calculate certification progress (20% per requirement)
-  const certificationRequirements = [
-    hasCompletedAllChapters,
-    hasCompletedAllAssignments,
-    hasMetAttendance,
-    hasEarnedEnoughSats,
-    hasPassedFinalAssessment,
-  ];
-  const completedRequirements = certificationRequirements.filter(Boolean).length;
-  const certificationProgress = Math.round((completedRequirements / 5) * 100);
   const hasMetPreExamCriteria =
     hasCompletedAllChapters && hasCompletedAllAssignments && hasEarnedEnoughSats;
   const canTakeExam = !!(
@@ -2122,147 +2075,8 @@ export function StudentDashboard({ userData }: StudentDashboardProps) {
 
         {activeTab === 'certification' && (
           <div className="rounded-xl border border-orange-400/25 bg-black/80 p-6 shadow-[0_0_20px_rgba(249,115,22,0.1)]">
-            <h2 className="mb-4 text-2xl font-semibold text-zinc-50">Certification Progress</h2>
-            <div className="space-y-6">
-              <div className="rounded-lg border border-orange-500/30 bg-orange-500/10 p-6">
-                <div className="mb-6">
-                  <div className="mb-2 flex items-center justify-between text-sm">
-                    <span className="text-zinc-300">Certification Progress</span>
-                    <span className="font-semibold text-orange-400">{certificationProgress}%</span>
-                  </div>
-                  <div className="h-3 overflow-hidden rounded-full bg-zinc-800">
-                    <div
-                      className="h-full bg-gradient-to-r from-orange-500 to-cyan-500 transition-all duration-500"
-                      style={{ width: `${certificationProgress}%` }}
-                    />
-                  </div>
-                </div>
-                <div className="space-y-3">
-                  <h3 className="font-medium text-zinc-100 mb-3">Certification Requirements:</h3>
-                  <ul className="space-y-3 text-sm">
-                    {/* Complete all 20 chapters */}
-                    <li className="flex items-center justify-between">
-                      <div className="flex items-center gap-3">
-                        <span className={`text-lg ${hasCompletedAllChapters ? 'text-green-400' : 'text-red-400'}`}>
-                          {hasCompletedAllChapters ? '✓' : '✗'}
-                        </span>
-                        <span className={hasCompletedAllChapters ? 'text-green-300' : 'text-zinc-400'}>
-                          Complete all {totalChapters} chapters
-                        </span>
-                      </div>
-                      <span className="text-zinc-500">
-                        {chaptersCompleted}/{totalChapters}
-                      </span>
-                    </li>
-                    
-                    {/* Complete all 4 assignments */}
-                    <li className="flex items-center justify-between">
-                      <div className="flex items-center gap-3">
-                        <span className={`text-lg ${hasCompletedAllAssignments ? 'text-green-400' : 'text-red-400'}`}>
-                          {hasCompletedAllAssignments ? '✓' : '✗'}
-                        </span>
-                        <span className={hasCompletedAllAssignments ? 'text-green-300' : 'text-zinc-400'}>
-                          Complete all {assignmentCertTotal} assignments
-                        </span>
-                      </div>
-                      <span className="text-zinc-500">
-                        {assignmentCertDone}/{assignmentCertTotal}
-                      </span>
-                    </li>
-                    
-                    {/* Attend at least 80% of live sessions */}
-                    <li className="flex items-center justify-between">
-                      <div className="flex items-center gap-3">
-                        <span className={`text-lg ${hasMetAttendance ? 'text-green-400' : 'text-red-400'}`}>
-                          {hasMetAttendance ? '✓' : '✗'}
-                        </span>
-                        <span className={hasMetAttendance ? 'text-green-300' : 'text-zinc-400'}>
-                          Attend at least 80% of live sessions
-                        </span>
-                      </div>
-                      <span className="text-zinc-500">
-                        {attendance}%
-                      </span>
-                    </li>
-                    
-                    {/* Earn at least 500 sats */}
-                    <li className="flex items-center justify-between">
-                      <div className="flex items-center gap-3">
-                        <span className={`text-lg ${hasEarnedEnoughSats ? 'text-green-400' : 'text-red-400'}`}>
-                          {hasEarnedEnoughSats ? '✓' : '✗'}
-                        </span>
-                        <span className={hasEarnedEnoughSats ? 'text-green-300' : 'text-zinc-400'}>
-                          Earn at least 500 sats
-                        </span>
-                      </div>
-                      <span className="text-zinc-500">
-                        {satsEarned} sats
-                      </span>
-                    </li>
-                    
-                    {/* Pass final assessment */}
-                    <li className="flex items-center justify-between">
-                      <div className="flex items-center gap-3">
-                        <span className={`text-lg ${hasPassedFinalAssessment ? 'text-green-400' : 'text-red-400'}`}>
-                          {hasPassedFinalAssessment ? '✓' : '✗'}
-                        </span>
-                        <span className={hasPassedFinalAssessment ? 'text-green-300' : 'text-zinc-400'}>
-                          Pass final exam (70% required)
-                        </span>
-                      </div>
-                      <div className="flex flex-col items-end gap-0.5 sm:flex-row sm:items-center sm:gap-2">
-                        {loadingExam ? (
-                          <span className="text-xs text-zinc-500">Loading exam…</span>
-                        ) : examResult ? (
-                          <div className="flex flex-col items-end gap-1 sm:flex-row sm:items-center sm:gap-2">
-                            <span className={hasPassedFinalAssessment ? 'text-green-300 font-semibold' : 'text-red-400'}>
-                              {examResult.score}/{examResult.totalQuestions} ({examResult.percentage}%)
-                            </span>
-                            <span
-                              className={`inline-flex rounded-full border px-2 py-0.5 text-[11px] font-semibold ${
-                                hasPassedFinalAssessment
-                                  ? 'border-green-500/40 bg-green-500/10 text-green-300'
-                                  : 'border-red-500/40 bg-red-500/10 text-red-300'
-                              }`}
-                            >
-                              {hasPassedFinalAssessment ? 'Passed' : 'Not Passed'}
-                            </span>
-                          </div>
-                        ) : canTakeExam ? (
-                          <Link
-                            href="/exam"
-                            className="inline-flex items-center justify-center rounded-lg bg-orange-500 px-4 py-2 text-sm font-semibold text-white shadow-sm transition hover:bg-orange-600 focus:outline-none focus-visible:ring-2 focus-visible:ring-orange-400 focus-visible:ring-offset-2 focus-visible:ring-offset-black"
-                          >
-                            Take Exam →
-                          </Link>
-                        ) : (
-                          <span className="text-zinc-500 text-sm">
-                            {hasMetPreExamCriteria
-                              ? 'Reach Chapter 21 first'
-                              : 'Complete all certification requirements first'}
-                          </span>
-                        )}
-                      </div>
-                    </li>
-                  </ul>
-                </div>
-              </div>
-              <div className="text-center">
-                <button
-                  type="button"
-                  disabled={certificationProgress < 100}
-                  className={`rounded-lg px-6 py-3 font-semibold transition cursor-pointer ${
-                    certificationProgress >= 100
-                      ? 'bg-gradient-to-r from-orange-500 to-cyan-500 text-black hover:brightness-110'
-                      : 'border border-zinc-700 bg-zinc-800/50 text-zinc-500 cursor-not-allowed'
-                  }`}
-                >
-                  {certificationProgress >= 100
-                    ? 'Ask for Certificate'
-                    : `Ask for Certificate (${certificationProgress}% Complete)`}
-                </button>
-              </div>
-            </div>
+            <h2 className="mb-4 text-2xl font-semibold text-zinc-50">Certificates and completion</h2>
+            <CertificatesPanel canTakeExam={canTakeExam} />
           </div>
         )}
 

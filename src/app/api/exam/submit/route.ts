@@ -5,6 +5,7 @@ import { validateAndNormalizeEmail } from '@/lib/validation';
 import { requireStudent } from '@/lib/session';
 import { requireAdmin } from '@/lib/adminSession';
 import { sendFinalExamResultEmail } from '@/lib/email';
+import { issueCertificateIfEligible } from '@/lib/certificates';
 
 const EXAM_TOTAL = examQuestions.length;
 const PASS_MARK = Math.ceil(EXAM_TOTAL * 0.7);
@@ -339,6 +340,14 @@ export async function POST(req: NextRequest) {
     if (updateError) {
       // Don't fail the request, just log the error (admin might not have student record)
       console.log('Note: Could not update student exam score (may not have student record):', updateError.message);
+    }
+
+    if (!isAdmin && score >= PASS_MARK) {
+      try {
+        await issueCertificateIfEligible(profile.id);
+      } catch (certificateError) {
+        console.error('[exam/submit] Automatic certificate issuance check failed:', certificateError);
+      }
     }
 
     return NextResponse.json({

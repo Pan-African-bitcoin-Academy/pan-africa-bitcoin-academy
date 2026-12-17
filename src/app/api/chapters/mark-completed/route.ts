@@ -1,16 +1,33 @@
 import { NextRequest, NextResponse } from 'next/server';
 import { supabaseAdmin } from '@/lib/supabase';
 import { checkAndUnlockAchievements } from '@/lib/achievements';
+import { requireAdmin, requireStudent } from '@/lib/session';
+import { issueCertificateIfEligible } from '@/lib/certificates';
+import { chaptersContent } from '@/content/chaptersContent';
 
 export async function POST(req: NextRequest) {
   try {
     const { email, chapterNumber, chapterSlug } = await req.json();
 
-    if (!email || !chapterNumber || !chapterSlug) {
+    if (
+      typeof email !== 'string' ||
+      typeof chapterNumber !== 'number' ||
+      !Number.isInteger(chapterNumber) ||
+      typeof chapterSlug !== 'string'
+    ) {
       return NextResponse.json(
-        { error: 'Email, chapter number, and slug are required' },
+        { error: 'A valid email, chapter number, and chapter slug are required.' },
         { status: 400 }
       );
+    }
+    const requestedChapter = chaptersContent.find((chapter) => chapter.number === chapterNumber);
+    if (!requestedChapter || requestedChapter.slug !== chapterSlug) {
+      return NextResponse.json({ error: 'Chapter number and slug do not match a required course chapter.' }, { status: 400 });
+    }
+
+    const session = requireStudent(req);
+    if (!session || session.email.toLowerCase().trim() !== String(email).toLowerCase().trim()) {
+      return NextResponse.json({ error: 'Authentication required or email does not match your session.' }, { status: 401 });
     }
 
     // Get profile ID
@@ -25,6 +42,22 @@ export async function POST(req: NextRequest) {
         { error: 'Profile not found' },
         { status: 404 }
       );
+    }
+
+    if (chapterNumber > 1) {
+      const { data: previousChapter, error: previousChapterError } = await supabaseAdmin
+        .from('chapter_progress')
+        .select('is_completed')
+        .eq('student_id', profile.id)
+        .eq('chapter_number', chapterNumber - 1)
+        .maybeSingle();
+      if (previousChapterError) {
+        console.error('[mark-completed] Could not verify previous chapter:', previousChapterError);
+        return NextResponse.json({ error: 'Could not verify chapter access.' }, { status: 500 });
+      }
+      if (!previousChapter?.is_completed) {
+        return NextResponse.json({ error: 'Complete the previous chapter before marking this one complete.' }, { status: 403 });
+      }
     }
 
     // Check if student exists, create if missing
@@ -110,7 +143,7 @@ export async function POST(req: NextRequest) {
       }
 
       // Unlock next chapter if it exists
-      if (chapterNumber < 20) {
+      if (chapterNumber < 21) {
         const nextChapterNumber = chapterNumber + 1;
         // Get next chapter slug from chaptersContent
         const { chaptersContent } = await import('@/content/chaptersContent');
@@ -186,7 +219,7 @@ export async function POST(req: NextRequest) {
       }
 
       // Unlock next chapter if it exists (same logic as update path)
-      if (chapterNumber < 20) {
+      if (chapterNumber < 21) {
         const nextChapterNumber = chapterNumber + 1;
         // Get next chapter slug from chaptersContent
         const { chaptersContent } = await import('@/content/chaptersContent');
@@ -294,6 +327,14 @@ export async function POST(req: NextRequest) {
     }
 
     console.log(`[mark-completed] Verified: Chapter ${chapterNumber} is marked as completed for student ${profile.id} at ${finalCheck.completed_at}`);
+
+    if (chapterNumber === 21 && !requireAdmin(req)) {
+      try {
+        await issueCertificateIfEligible(profile.id);
+      } catch (certificateError) {
+        console.error('[mark-completed] Automatic certificate issuance check failed:', certificateError);
+      }
+    }
 
     return NextResponse.json({
       success: true,

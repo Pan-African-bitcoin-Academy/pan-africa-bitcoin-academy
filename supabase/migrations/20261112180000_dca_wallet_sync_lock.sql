@@ -65,3 +65,5 @@ GRANT EXECUTE ON FUNCTION public.try_acquire_dca_wallet_sync_lock(uuid, integer)
   TO service_role;
 GRANT EXECUTE ON FUNCTION public.release_dca_wallet_sync_lock(uuid)
   TO service_role;
+
+NOTIFY pgrst, 'reload schema';

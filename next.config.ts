@@ -4,6 +4,24 @@ import path from "path";
 const dateFnsRoot = path.join(process.cwd(), "node_modules", "date-fns");
 const toDateMjs = path.join(dateFnsRoot, "toDate.mjs");
 const toDateJs = path.join(dateFnsRoot, "toDate.js");
+const certificateFontFiles = [
+  "ethiopic-400",
+  "latin-400",
+  "latin-ext-400",
+  "ethiopic-700",
+  "latin-700",
+  "latin-ext-700",
+].map(
+  (variant) =>
+    `./node_modules/@fontsource/noto-sans-ethiopic/files/noto-sans-ethiopic-${variant}-normal.woff2`,
+).concat([
+  "./node_modules/@fontsource/great-vibes/files/great-vibes-latin-400-normal.woff2",
+  "./node_modules/@fontsource/great-vibes/files/great-vibes-latin-ext-400-normal.woff2",
+]);
+const certificateAssets = certificateFontFiles.concat([
+  "./public/images/pba-certificate-logo.png",
+  "./public/fonts/GeezAble.ttf",
+]);
 
 const nextConfig: NextConfig = {
   /* config options here */
@@ -33,6 +51,11 @@ const nextConfig: NextConfig = {
 
   outputFileTracingIncludes: {
     "/api/chapters/*/translation": ["./content/courses/genesis/chapters/*-ti.md"],
+    "/api/certificates/me": certificateAssets,
+    "/api/exam/submit": certificateAssets,
+    "/api/chapters/mark-completed": certificateAssets,
+    "/api/assignments/submit": certificateAssets,
+    "/api/admin/assignments/grade": certificateAssets,
   },
   
   // Image optimization

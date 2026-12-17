@@ -570,6 +570,11 @@ export default function ExamPage() {
               {examResult.score}/{examResult.totalQuestions}
             </div>
             <div className="mb-6 text-xl text-zinc-400">{examResult.percentage}%</div>
+            {passed && (
+              <p className="mb-6 text-sm text-zinc-400">
+                Your certificate is issued automatically after all programme requirements are complete. Check the Certificates section on your dashboard.
+              </p>
+            )}
             {examResult.highScoreBonusSats && examResult.highScoreBonusSats > 0 ? (
               <p className="mb-6 rounded-lg border border-amber-500/25 bg-amber-500/10 px-4 py-3 text-sm font-medium text-amber-200/95">
                 You earned {examResult.highScoreBonusSats.toLocaleString()} sats (80%+ exam bonus), pending in your rewards.

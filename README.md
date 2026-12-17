@@ -264,7 +264,8 @@ Before enabling wallet connections in a deployment:
 
 - Configure the server-only `DCA_WALLET_ENCRYPTION_KEY` with a securely generated, stable 32-byte key (hex or base64). Back it up securely; changing it without re-encrypting stored wallet data makes existing imports unreadable.
 - Configure a strong `CRON_SECRET` so the Vercel scheduled wallet synchronization can authenticate.
-- Apply the additive watch-only wallet migration in Supabase before deploying the feature.
+- Apply `supabase/migrations/20261112180000_dca_wallet_sync_lock.sql` in the Supabase SQL Editor to enable the wallet sync lock RPCs. The script is safe to rerun and refreshes the PostgREST schema cache.
+- If the DCA Wallet Sync workflow reports `PGRST202` for `try_acquire_dca_wallet_sync_lock`, apply that migration in the live Supabase project, then rerun the workflow.
 
 Neither secret should use a `NEXT_PUBLIC_` prefix. Students should only enter public addresses or extended public keys; the platform never needs recovery phrases or spending credentials.
 
