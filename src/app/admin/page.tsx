@@ -15,6 +15,7 @@ import { SecurityLoginHistory } from '@/components/admin/SecurityLoginHistory';
 import { SecurityAccountLockouts } from '@/components/admin/SecurityAccountLockouts';
 import { SecuritySessionManagement } from '@/components/admin/SecuritySessionManagement';
 import { AttendanceUploadManager } from '@/components/admin/AttendanceUploadManager';
+import { CertificatesManager } from '@/components/admin/CertificatesManager';
 import { 
   Users, BookOpen, Book, Handshake, Mail, FileText, BarChart3, 
   CheckCircle2, AlertCircle, Trophy, DollarSign, Calendar as CalendarIcon, 
@@ -691,6 +692,14 @@ export default function AdminDashboardPage() {
       ],
     },
     {
+      id: 'certificates',
+      label: 'Certificates',
+      icon: Award,
+      subMenus: [
+        { id: 'certificate-management', label: 'Issued Certificates' },
+      ],
+    },
+    {
       id: 'cohorts',
       label: 'Cohorts',
       icon: BookOpen,
@@ -797,6 +806,7 @@ export default function AdminDashboardPage() {
       'rejected-students': 'applications',
       'student-leaderboard': 'students',
       'student-certification': 'students',
+      'certificate-management': 'overview',
       'assignments-submissions': 'assignments',
       'blog-submissions': 'overview',
       'blog-posts': 'overview',
@@ -4758,6 +4768,10 @@ export default function AdminDashboardPage() {
                 {activeSection === 'security' && !activeSubMenu && <AdminAccessManagement />}
           </div>
         )}
+
+            {activeSection === 'certificates' && activeSubMenu === 'certificate-management' && (
+              <CertificatesManager />
+            )}
 
             {/* Overview cards - show on dashboard or when no specific sub-menu is selected */}
             {(!activeSubMenu || (activeTab === 'overview' && !activeSubMenu)) && (
