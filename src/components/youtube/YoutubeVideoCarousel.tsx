@@ -3,12 +3,16 @@
 import { useEffect, useRef, useState } from 'react';
 import Link from 'next/link';
 import { ChevronLeft, ChevronRight, Pause, Play } from 'lucide-react';
+import { useLanguage } from '@/contexts/LanguageContext';
+import { getHomeCopy } from '@/lib/translations/home';
 import type { YouTubeVideo } from '@/lib/youtube-videos';
 import { useYoutubeVideos } from '@/hooks/useYoutubeVideos';
 import { YoutubeVideoCard } from './YoutubeVideoCard';
 
 export function YoutubeVideoCarousel({ initialVideos }: { initialVideos: YouTubeVideo[] }) {
   const videos = useYoutubeVideos(initialVideos);
+  const { language } = useLanguage();
+  const copy = getHomeCopy(language).youtube_videos;
   const carouselRef = useRef<HTMLDivElement>(null);
   const [isPaused, setIsPaused] = useState(false);
   const [isManuallyPaused, setIsManuallyPaused] = useState(false);
@@ -43,7 +47,7 @@ export function YoutubeVideoCarousel({ initialVideos }: { initialVideos: YouTube
   return (
     <section
       className="mb-32 space-y-8"
-      aria-labelledby="educational-videos-heading"
+      aria-labelledby="youtube-videos-heading"
       aria-roledescription="carousel"
       onMouseEnter={() => setIsPaused(true)}
       onMouseLeave={() => setIsPaused(false)}
@@ -55,17 +59,17 @@ export function YoutubeVideoCarousel({ initialVideos }: { initialVideos: YouTube
       <div className="flex items-end justify-between gap-4">
         <div>
           <p className="text-sm font-semibold uppercase tracking-[0.2em] text-orange-300">
-            Learn at your pace
+            {copy.from_channel}
           </p>
-          <h2 id="educational-videos-heading" className="mt-2 text-3xl font-semibold text-zinc-50 sm:text-4xl">
-            Educational Videos
+          <h2 id="youtube-videos-heading" className="mt-2 text-3xl font-semibold text-zinc-50 sm:text-4xl">
+            {copy.heading}
           </h2>
         </div>
         <div className="flex items-center gap-2">
           <button
             type="button"
             onClick={() => carouselRef.current?.scrollBy({ left: -360, behavior: 'smooth' })}
-            aria-label="Scroll videos left"
+            aria-label={copy.scroll_left}
             className="hidden rounded-full border border-cyan-400/30 p-2 text-cyan-200 transition hover:bg-cyan-400/10 sm:inline-flex"
           >
             <ChevronLeft className="h-5 w-5" />
@@ -73,7 +77,7 @@ export function YoutubeVideoCarousel({ initialVideos }: { initialVideos: YouTube
           <button
             type="button"
             onClick={() => carouselRef.current?.scrollBy({ left: 360, behavior: 'smooth' })}
-            aria-label="Scroll videos right"
+            aria-label={copy.scroll_right}
             className="hidden rounded-full border border-cyan-400/30 p-2 text-cyan-200 transition hover:bg-cyan-400/10 sm:inline-flex"
           >
             <ChevronRight className="h-5 w-5" />
@@ -81,7 +85,7 @@ export function YoutubeVideoCarousel({ initialVideos }: { initialVideos: YouTube
           <button
             type="button"
             onClick={() => setIsManuallyPaused((paused) => !paused)}
-            aria-label={isManuallyPaused ? 'Resume automatic video scrolling' : 'Pause automatic video scrolling'}
+            aria-label={isManuallyPaused ? copy.resume_auto : copy.pause_auto}
             className="rounded-full border border-cyan-400/30 p-2 text-cyan-200 transition hover:bg-cyan-400/10"
           >
             {isManuallyPaused ? <Play className="h-5 w-5" /> : <Pause className="h-5 w-5" />}
@@ -92,7 +96,7 @@ export function YoutubeVideoCarousel({ initialVideos }: { initialVideos: YouTube
         ref={carouselRef}
         id="youtube-video-carousel"
         role="region"
-        aria-label="Educational videos"
+        aria-label={copy.carousel_label}
         aria-live="off"
         onTouchStart={() => setIsPaused(true)}
         onTouchEnd={() => setIsPaused(false)}
@@ -109,7 +113,7 @@ export function YoutubeVideoCarousel({ initialVideos }: { initialVideos: YouTube
           href="/videos"
           className="inline-flex items-center rounded-lg border border-cyan-400/30 bg-cyan-400/10 px-6 py-3 font-semibold text-cyan-200 transition hover:bg-cyan-400/20"
         >
-          View All Videos
+          {copy.view_all}
         </Link>
       </div>
     </section>

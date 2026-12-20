@@ -39,6 +39,20 @@
     ],
     "cta": "ምሉእ መደብ ትምህርቲ ርአዩ"
   },
+  "youtube_videos": {
+    "from_channel": "ካብ ቻነል ዩቱብና",
+    "heading": "ቪድዮታትና ርአዩ",
+    "view_all": "ኩለን ቪድዮታት ርአዩ",
+    "scroll_left": "ቪድዮታት ናብ ጸጋም ኣንቀሳቕስ",
+    "scroll_right": "ቪድዮታት ናብ የማን ኣንቀሳቕስ",
+    "pause_auto": "ኣውቶማቲካዊ ምንቅስቓስ ቪድዮታት ኣቋርጽ",
+    "resume_auto": "ኣውቶማቲካዊ ምንቅስቓስ ቪድዮታት ቀጽል",
+    "carousel_label": "ቪድዮታት ዩቱብ",
+    "play_video": "ተጻወት",
+    "embed_blocked": "እዚ ቪድዮ ኣብዚ ክጻወት ኣይክእልን።",
+    "watch_youtube": "ኣብ ዩቱብ ርአ",
+    "watch_youtube_help": "ጸገም ኣሎ? ኣብ ዩቱብ ርአ"
+  },
   "how_it_works": {
     "heading": "ብኸመይ ይሰርሕ",
     "subheading": "ናይ ቢትኮይን ትምህርትኹም ዝመርሕ ቀሊል መንገዲ",

@@ -35,6 +35,20 @@
     ],
     "cta": "👉 View Full Curriculum"
   },
+  "youtube_videos": {
+    "from_channel": "From Our YouTube Channel",
+    "heading": "Watch Our Videos",
+    "view_all": "View All Videos",
+    "scroll_left": "Scroll videos left",
+    "scroll_right": "Scroll videos right",
+    "pause_auto": "Pause automatic video scrolling",
+    "resume_auto": "Resume automatic video scrolling",
+    "carousel_label": "YouTube videos",
+    "play_video": "Play",
+    "embed_blocked": "This video can’t be played here.",
+    "watch_youtube": "Watch on YouTube",
+    "watch_youtube_help": "Having trouble? Watch on YouTube"
+  },
   "how_it_works": {
     "heading": "How It Works",
     "subheading": "A simple roadmap to your Bitcoin learning journey",
