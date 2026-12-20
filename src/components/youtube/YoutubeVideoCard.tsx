@@ -7,11 +7,12 @@ import type { YouTubeVideo } from '@/lib/youtube-videos';
 
 export function YoutubeVideoCard({ video }: { video: YouTubeVideo }) {
   const [isPlaying, setIsPlaying] = useState(false);
+  const [embedFailed, setEmbedFailed] = useState(false);
 
   return (
     <article className="overflow-hidden rounded-xl border border-cyan-400/20 bg-zinc-900/80 shadow-[0_0_24px_rgba(34,211,238,0.06)]">
       <div className="relative aspect-video bg-zinc-950">
-        {isPlaying ? (
+        {isPlaying && !embedFailed ? (
           <iframe
             className="absolute inset-0 h-full w-full"
             src={`https://www.youtube-nocookie.com/embed/${video.video_id}?autoplay=1&rel=0`}
@@ -19,7 +20,20 @@ export function YoutubeVideoCard({ video }: { video: YouTubeVideo }) {
             allow="accelerometer; autoplay; clipboard-write; encrypted-media; gyroscope; picture-in-picture; web-share"
             referrerPolicy="strict-origin-when-cross-origin"
             allowFullScreen
+            onError={() => setEmbedFailed(true)}
           />
+        ) : isPlaying ? (
+          <div className="absolute inset-0 flex flex-col items-center justify-center gap-3 p-5 text-center">
+            <p className="text-sm text-zinc-300">This video can’t be played here.</p>
+            <a
+              href={video.youtube_url}
+              target="_blank"
+              rel="noopener noreferrer"
+              className="rounded-lg bg-orange-500 px-4 py-2 text-sm font-semibold text-black transition hover:bg-orange-400"
+            >
+              Watch on YouTube
+            </a>
+          </div>
         ) : (
           <>
             <Image
@@ -33,7 +47,10 @@ export function YoutubeVideoCard({ video }: { video: YouTubeVideo }) {
             />
             <button
               type="button"
-              onClick={() => setIsPlaying(true)}
+              onClick={() => {
+                setEmbedFailed(false);
+                setIsPlaying(true);
+              }}
               className="absolute inset-0 flex items-center justify-center bg-black/25 transition hover:bg-black/40 focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-[-4px] focus-visible:outline-orange-400"
               aria-label={`Play ${video.title}`}
             >
@@ -52,6 +69,16 @@ export function YoutubeVideoCard({ video }: { video: YouTubeVideo }) {
           <p className="mt-2 line-clamp-3 text-sm leading-relaxed text-zinc-400">
             {video.description}
           </p>
+        )}
+        {isPlaying && !embedFailed && (
+          <a
+            href={video.youtube_url}
+            target="_blank"
+            rel="noopener noreferrer"
+            className="mt-3 inline-block text-sm font-medium text-cyan-300 underline underline-offset-4 hover:text-cyan-200"
+          >
+            Having trouble? Watch on YouTube
+          </a>
         )}
       </div>
     </article>

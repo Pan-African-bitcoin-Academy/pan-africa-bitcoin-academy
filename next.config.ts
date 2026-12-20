@@ -122,7 +122,7 @@ const nextConfig: NextConfig = {
               "font-src 'self' https://fonts.gstatic.com https://vercel.live https://assets.vercel.com data:",
               "img-src 'self' data: https: blob:",
               "connect-src 'self' https://*.supabase.co https://*.supabase.in wss://*.supabase.co wss://*.supabase.in https://vercel.live wss://vercel.live https://*.pusher.com wss://*.pusher.com https://vercel.com https://assets.vercel.com",
-              "frame-src 'self' https://vercel.live",
+              "frame-src 'self' https://vercel.live https://www.youtube.com https://www.youtube-nocookie.com",
               "object-src 'none'",
               "base-uri 'self'",
               "form-action 'self'",
