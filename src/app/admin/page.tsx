@@ -16,6 +16,7 @@ import { SecurityAccountLockouts } from '@/components/admin/SecurityAccountLocko
 import { SecuritySessionManagement } from '@/components/admin/SecuritySessionManagement';
 import { AttendanceUploadManager } from '@/components/admin/AttendanceUploadManager';
 import { CertificatesManager } from '@/components/admin/CertificatesManager';
+import { YoutubeVideosManager } from '@/components/admin/YoutubeVideosManager';
 import { 
   Users, BookOpen, Book, Handshake, Mail, FileText, BarChart3, 
   CheckCircle2, AlertCircle, Trophy, DollarSign, Calendar as CalendarIcon, 
@@ -717,6 +718,7 @@ export default function AdminDashboardPage() {
         { id: 'assignments', label: 'Assignments' },
         { id: 'developer-resources', label: 'Developer Resources' },
         { id: 'developer-events', label: 'Developer Events' },
+        { id: 'youtube-videos', label: 'YouTube Videos' },
         { id: 'testimonials', label: 'Testimonials' },
       ],
     },
@@ -810,6 +812,7 @@ export default function AdminDashboardPage() {
       'assignments-submissions': 'assignments',
       'blog-submissions': 'overview',
       'blog-posts': 'overview',
+      'youtube-videos': 'overview',
       'cohort-list': 'overview',
       'sessions': 'overview',
       'cohort-analytics': 'overview',
@@ -4771,6 +4774,10 @@ export default function AdminDashboardPage() {
 
             {activeSection === 'certificates' && activeSubMenu === 'certificate-management' && (
               <CertificatesManager />
+            )}
+
+            {activeSection === 'content' && activeSubMenu === 'youtube-videos' && (
+              <YoutubeVideosManager />
             )}
 
             {/* Overview cards - show on dashboard or when no specific sub-menu is selected */}

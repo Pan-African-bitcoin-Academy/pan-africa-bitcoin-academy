@@ -1,6 +1,7 @@
 import { StructuredData } from "@/components/StructuredData";
 import { HomePageClient } from "@/components/HomePageClient";
-import { supabaseAdmin } from "@/lib/supabase";
+import { supabase, supabaseAdmin } from "@/lib/supabase";
+import type { YouTubeVideo } from "@/lib/youtube-videos";
 import { chaptersContent } from "@/content/chaptersContent";
 import { getChapterListByTitle } from "@/content/chaptersListContent";
 import type { Metadata } from "next";
@@ -38,6 +39,8 @@ export const metadata: Metadata = {
     description: "PanAfrican Bitcoin Academy (ፓናፍሪካን ቢትኮይን ኣካዳሚ) - first Eritrea based Bitcoin academy in Asmara. Learn Bitcoin education, convert Bitcoin to Nakfa, and join Eritrean Bitcoiners and the ኤርትራ ቢትኮይን community. Clear lessons, real security, and developer pathways.",
   },
 };
+
+export const dynamic = 'force-dynamic';
 
 // Mentor type definition
 type Mentor = {
@@ -406,6 +409,22 @@ async function getTestimonials(): Promise<Testimonial[]> {
   }
 }
 
+async function getPublishedYoutubeVideos(): Promise<YouTubeVideo[]> {
+  const { data, error } = await supabase
+    .from('youtube_videos')
+    .select('video_id, youtube_url, title, description, thumbnail_url, status, is_featured, display_order, created_at, updated_at')
+    .eq('status', 'published')
+    .order('created_at', { ascending: false })
+    .order('display_order', { ascending: true })
+    .limit(12);
+
+  if (error) {
+    console.error('Error fetching published YouTube videos:', error);
+    return [];
+  }
+  return (data ?? []) as YouTubeVideo[];
+}
+
 const homeStructuredData = {
   '@context': 'https://schema.org',
   '@type': 'EducationalOrganization',
@@ -439,6 +458,7 @@ export default async function Home() {
   const impactStats = await getImpactStats();
   const upcomingEvents = await getUpcomingEvents();
   const testimonials = await getTestimonials();
+  const youtubeVideos = await getPublishedYoutubeVideos();
 
   const formattedUpcomingEvents = upcomingEvents.map((e) => ({
     id: e.id,
@@ -469,6 +489,7 @@ export default async function Home() {
         impactStats={impactStats}
         upcomingEvents={formattedUpcomingEvents}
         testimonials={testimonials}
+        youtubeVideos={youtubeVideos}
       />
       <StructuredData data={homeStructuredData} />
       <Analytics />

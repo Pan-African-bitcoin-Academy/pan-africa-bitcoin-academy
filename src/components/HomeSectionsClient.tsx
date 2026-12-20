@@ -11,6 +11,8 @@ import { ImpactStatsCountUp } from '@/components/ImpactStatsCountUp';
 import { UpcomingEventsWithModal } from '@/components/UpcomingEventsWithModal';
 import { useLanguage } from '@/contexts/LanguageContext';
 import { getHomeCopy } from '@/lib/translations/home';
+import type { YouTubeVideo } from '@/lib/youtube-videos';
+import { YoutubeVideoCarousel } from '@/components/youtube/YoutubeVideoCarousel';
 
 export interface Mentor {
   name: string;
@@ -42,11 +44,13 @@ export function HomeSectionsClient({
   impactStats,
   upcomingEvents,
   testimonials,
+  youtubeVideos,
 }: {
   mentors: Mentor[];
   impactStats: ImpactStats;
   upcomingEvents: any[];
   testimonials: Testimonial[];
+  youtubeVideos: YouTubeVideo[];
 }) {
   const { language } = useLanguage();
   const t = getHomeCopy(language);
@@ -202,6 +206,8 @@ export function HomeSectionsClient({
             </div>
           </section>
         </AnimatedSection>
+
+        <YoutubeVideoCarousel initialVideos={youtubeVideos} />
 
         {/* 6. How It Works Preview */}
         <AnimatedSection animation="slideUp">

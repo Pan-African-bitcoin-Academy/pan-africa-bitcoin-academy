@@ -172,6 +172,12 @@ export function Navbar() {
               {t.navbar.blog}
             </Link>
             <Link prefetch={false}
+              href="/videos"
+              className="rounded-full px-2 py-1.5 text-sm text-zinc-300 transition hover:bg-cyan-400/10 hover:text-cyan-200"
+            >
+              Videos
+            </Link>
+            <Link prefetch={false}
               href="/developer-hub"
               className="rounded-full px-2 py-1.5 text-sm text-zinc-300 transition hover:bg-cyan-400/10 hover:text-cyan-200"
             >
@@ -318,6 +324,12 @@ export function Navbar() {
               className="rounded-full px-2 py-1.5 text-sm text-zinc-300 transition hover:bg-cyan-400/10 hover:text-cyan-200"
             >
               {t.navbar.chapters}
+            </Link>
+            <Link prefetch={false}
+              href="/videos"
+              className="rounded-full px-2 py-1.5 text-sm text-zinc-300 transition hover:bg-cyan-400/10 hover:text-cyan-200"
+            >
+              Videos
             </Link>
             <Link prefetch={false}
               href="/developer-hub"
@@ -497,6 +509,13 @@ export function Navbar() {
               className="block rounded-lg px-4 py-3 min-h-[48px] text-base text-zinc-300 active:bg-cyan-400/10 active:text-cyan-200 touch-target flex items-center"
             >
               {t.navbar.blog}
+            </Link>
+            <Link prefetch={false}
+              href="/videos"
+              onClick={() => setMobileMenuOpen(false)}
+              className="block rounded-lg px-4 py-3 min-h-[48px] text-base text-zinc-300 active:bg-cyan-400/10 active:text-cyan-200 touch-target flex items-center"
+            >
+              Videos
             </Link>
             <Link prefetch={false}
               href="/developer-hub"

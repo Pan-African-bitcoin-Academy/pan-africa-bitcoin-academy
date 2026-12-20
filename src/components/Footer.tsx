@@ -118,6 +118,7 @@ export function Footer() {
               <FooterLink href="/mentorship">{t.footer.mentorship}</FooterLink>
               <FooterLink href="/events">{t.footer.events}</FooterLink>
               <FooterLink href="/blog">{t.footer.blog}</FooterLink>
+              <FooterLink href="/videos">Educational Videos</FooterLink>
             </ul>
           </div>
 

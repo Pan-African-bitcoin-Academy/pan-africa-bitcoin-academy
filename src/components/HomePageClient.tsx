@@ -6,17 +6,20 @@ import { HeroCtaButtons } from "@/components/HeroCtaButtons";
 import { HomeSectionsClient, type ImpactStats, type Mentor, type Testimonial } from "@/components/HomeSectionsClient";
 import { useLanguage } from "@/contexts/LanguageContext";
 import { getHomeCopy } from "@/lib/translations/home";
+import type { YouTubeVideo } from "@/lib/youtube-videos";
 
 export function HomePageClient({
   mentors,
   impactStats,
   upcomingEvents,
   testimonials,
+  youtubeVideos,
 }: {
   mentors: Mentor[];
   impactStats: ImpactStats;
   upcomingEvents: any[];
   testimonials: Testimonial[];
+  youtubeVideos: YouTubeVideo[];
 }) {
   const { language } = useLanguage();
   const t = getHomeCopy(language);
@@ -89,6 +92,7 @@ export function HomePageClient({
         impactStats={impactStats}
         upcomingEvents={upcomingEvents}
         testimonials={testimonials}
+        youtubeVideos={youtubeVideos}
       />
     </div>
   );
