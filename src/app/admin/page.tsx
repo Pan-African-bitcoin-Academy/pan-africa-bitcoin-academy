@@ -2,6 +2,7 @@
 
 import { useEffect, useMemo, useRef, useState, useTransition, useCallback } from 'react';
 import dynamic from 'next/dynamic';
+import Link from 'next/link';
 import { useSession } from '@/hooks/useSession';
 import EmailComposer from '@/components/EmailComposer';
 import { EmailInbox } from '@/components/admin/EmailInbox';
@@ -23,7 +24,7 @@ import {
   Clock, User, Info, Trash2, Award, Target, Briefcase, Heart,
   ClipboardList, Rocket, HelpCircle, Sparkles, Settings, 
   PenTool, GraduationCap, XCircle, Loader2, Shield, Lock, History, LogOut,
-  Eye, EyeOff, Download, X, ChevronDown, ChevronRight, RefreshCw, Search, Table,
+  Eye, EyeOff, Download, X, ChevronDown, ChevronRight, RefreshCw, Search, Table, Share2,
 } from 'lucide-react';
 import { LoadingSpinner } from '@/components/LoadingSpinner';
 import { DatePicker } from '@/components/ui/DatePicker';
@@ -4657,6 +4658,18 @@ export default function AdminDashboardPage() {
               </div>
             );
           })}
+
+          {/* Social Media Manager Dedicated Dashboard Link */}
+          <div className="pt-2 mt-2 border-t border-zinc-800">
+            <Link
+              href="/admin/social-media"
+              onClick={() => setMobileMenuOpen(false)}
+              className="w-full flex items-center gap-3 px-3 py-2.5 rounded-lg text-sm font-medium text-[#F97602] hover:bg-zinc-800/70 transition"
+            >
+              <Share2 className="h-5 w-5 flex-shrink-0" />
+              {!sidebarCollapsed && <span className="flex-1 text-left">Social Media Manager</span>}
+            </Link>
+          </div>
         </nav>
         
         {/* Sidebar Footer */}
