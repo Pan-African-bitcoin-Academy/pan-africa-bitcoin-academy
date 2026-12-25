@@ -375,5 +375,8 @@ export function validatePlatformPost(input: PlatformValidationInput): string[] {
 
 export function isPlatformConfigured(platform: SocialPlatform): boolean {
   const spec = PLATFORM_SPECS[platform];
-  return spec.requiredEnvVars.every((key) => Boolean(process.env[key]?.trim()));
+  return (
+    Boolean(process.env.SOCIAL_TOKEN_ENCRYPTION_KEY?.trim()) &&
+    spec.requiredEnvVars.every((key) => Boolean(process.env[key]?.trim()))
+  );
 }

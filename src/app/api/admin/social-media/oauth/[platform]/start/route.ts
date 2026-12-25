@@ -25,7 +25,7 @@ export async function GET(
     redirectUrl.searchParams.set('tab', 'accounts');
     redirectUrl.searchParams.set(
       'oauth_error',
-      `${platform} OAuth credentials are not configured in environment variables.`,
+      `${platform} OAuth credentials or SOCIAL_TOKEN_ENCRYPTION_KEY are not configured in environment variables.`,
     );
     return NextResponse.redirect(redirectUrl);
   }

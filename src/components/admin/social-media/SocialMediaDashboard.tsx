@@ -6,8 +6,10 @@ import {
   AlertCircle,
   ArrowLeft,
   Calendar,
+  Check,
   CheckCircle2,
   Clock,
+  Copy,
   ExternalLink,
   FileText,
   Link2,
@@ -191,6 +193,8 @@ export function SocialMediaDashboard({
   const [overview, setOverview] = useState<OverviewData | null>(null);
   const [accounts, setAccounts] = useState<SocialAccount[]>([]);
   const [configuredPlatforms, setConfiguredPlatforms] = useState<Record<string, boolean>>({});
+  const [copiedRedirectPlatform, setCopiedRedirectPlatform] = useState<SocialPlatform | null>(null);
+  const [siteOrigin, setSiteOrigin] = useState('');
   const [posts, setPosts] = useState<SocialPostRecord[]>([]);
   const [loading, setLoading] = useState(true);
   const [bannerError, setBannerError] = useState<string | null>(oauthError || null);
@@ -265,6 +269,21 @@ export function SocialMediaDashboard({
     } finally {
       setLoading(false);
     }
+  }, []);
+
+  async function copyRedirectUri(platform: SocialPlatform) {
+    const redirectUri = `${window.location.origin}/api/admin/social-media/oauth/${platform}/callback`;
+    try {
+      await navigator.clipboard.writeText(redirectUri);
+      setCopiedRedirectPlatform(platform);
+      window.setTimeout(() => setCopiedRedirectPlatform(null), 2000);
+    } catch {
+      setBannerError('Could not copy the callback URL. Please copy it manually.');
+    }
+  }
+
+  useEffect(() => {
+    setSiteOrigin(window.location.origin);
   }, []);
 
   useEffect(() => {
@@ -925,10 +944,32 @@ export function SocialMediaDashboard({
                 server-side and never exposed to the browser.
               </p>
 
+              <div className="mt-4 rounded-lg border border-orange-200 bg-orange-50 p-4 text-sm text-zinc-700">
+                <h3 className="font-semibold text-zinc-900">One-time setup in Vercel</h3>
+                <ol className="mt-2 list-inside list-decimal space-y-1">
+                  <li>Create an app in the platform’s developer portal.</li>
+                  <li>
+                    Add <code className="rounded bg-white px-1 py-0.5">SOCIAL_TOKEN_ENCRYPTION_KEY</code>{' '}
+                    and that platform’s app credentials to Vercel → Project → Settings → Environment
+                    Variables.
+                  </li>
+                  <li>Register the callback URL shown on that platform’s card.</li>
+                  <li>Save the variables and redeploy, then return here to connect.</li>
+                </ol>
+                <p className="mt-2 text-xs text-zinc-600">
+                  Generate the encryption key with{' '}
+                  <code className="rounded bg-white px-1 py-0.5">
+                    node -e &quot;console.log(require(&apos;crypto&apos;).randomBytes(32).toString(&apos;hex&apos;))&quot;
+                  </code>
+                  . Keep all client secrets private.
+                </p>
+              </div>
+
               <div className="mt-5 grid gap-4 sm:grid-cols-2 lg:grid-cols-3">
                 {ALL_PLATFORMS.map((platformId) => {
                   const spec = PLATFORM_SPECS[platformId];
                   const isConfigured = Boolean(configuredPlatforms[platformId]);
+                  const redirectUri = `${siteOrigin}/api/admin/social-media/oauth/${platformId}/callback`;
                   return (
                     <div
                       key={platformId}
@@ -950,16 +991,40 @@ export function SocialMediaDashboard({
                       </div>
 
                       <div className="mt-4 pt-3 border-t border-zinc-100">
+                        <p className="text-xs font-medium text-zinc-700">OAuth callback URL</p>
+                        <div className="mt-1 flex items-start gap-2">
+                          <code className="min-w-0 flex-1 break-all rounded bg-zinc-50 p-2 text-[11px] text-zinc-600">
+                            {redirectUri}
+                          </code>
+                          <button
+                            type="button"
+                            onClick={() => copyRedirectUri(platformId)}
+                            className="inline-flex shrink-0 items-center gap-1 rounded border border-zinc-200 px-2 py-1.5 text-xs font-medium text-zinc-700 hover:bg-zinc-50"
+                            aria-label={`Copy ${spec.shortName} callback URL`}
+                          >
+                            {copiedRedirectPlatform === platformId ? (
+                              <Check className="h-3.5 w-3.5" />
+                            ) : (
+                              <Copy className="h-3.5 w-3.5" />
+                            )}
+                            {copiedRedirectPlatform === platformId ? 'Copied' : 'Copy'}
+                          </button>
+                        </div>
                         {isConfigured ? (
                           <a
                             href={`/api/admin/social-media/oauth/${platformId}/start`}
-                            className="inline-flex w-full items-center justify-center gap-2 rounded-lg bg-[#F97602] px-4 py-2 text-xs font-semibold text-white transition hover:bg-[#e06a00]"
+                            className="mt-3 inline-flex w-full items-center justify-center gap-2 rounded-lg bg-[#F97602] px-4 py-2 text-xs font-semibold text-white transition hover:bg-[#e06a00]"
                           >
                             Connect {spec.shortName}
                           </a>
                         ) : (
-                          <div className="text-xs text-zinc-500">
-                            Requires: {spec.requiredEnvVars.join(', ')}
+                          <div className="mt-3 text-xs text-zinc-500">
+                            Add these Vercel variables, then redeploy:{' '}
+                            {spec.requiredEnvVars.map((variable) => (
+                              <code key={variable} className="ml-1 rounded bg-zinc-100 px-1 py-0.5">
+                                {variable}
+                              </code>
+                            ))}
                           </div>
                         )}
                       </div>
