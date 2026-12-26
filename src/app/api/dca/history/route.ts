@@ -23,8 +23,12 @@ function isHistoricalPricePoint(value: unknown): value is HistoricalPricePoint {
 export async function GET() {
   try {
     const response = await fetch(
-      `${BLOCKCHAIN_API}?timespan=7years&format=json`,
-      { next: { revalidate: 3600 } },
+      `${BLOCKCHAIN_API}?timespan=all&format=json&cors=true`,
+      {
+        next: { revalidate: 3600 },
+        headers: { Accept: 'application/json' },
+        signal: AbortSignal.timeout(20_000),
+      },
     );
 
     if (!response.ok) {
