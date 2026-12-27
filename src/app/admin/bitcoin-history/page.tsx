@@ -79,7 +79,10 @@ function parseSourceLinks(value: string) {
     });
 }
 
-function toInput(form: EventFormState): BitcoinHistoryEventInput {
+function toInput(
+  form: EventFormState,
+  sourceLinks: Array<{ label: string; url: string }>,
+): BitcoinHistoryEventInput {
   const eventDate =
     form.datePrecision === 'year'
       ? `${form.date}-01-01`
@@ -93,9 +96,7 @@ function toInput(form: EventFormState): BitcoinHistoryEventInput {
     category: form.category,
     summary: form.summary,
     historical_context: form.historicalContext,
-    source_links: parseSourceLinks(form.sourceLinks).filter(
-      (source): source is { label: string; url: string } => source !== null,
-    ),
+    source_links: sourceLinks,
     status: form.status,
   };
 }
@@ -143,9 +144,17 @@ export default function BitcoinHistoryAdminPage() {
 
   async function saveEvent(event: React.FormEvent<HTMLFormElement>) {
     event.preventDefault();
-    setSaving(true);
     setError('');
     setNotice('');
+    const parsedSources = parseSourceLinks(form.sourceLinks);
+    if (parsedSources.some((source) => source === null)) {
+      setError('Format each source as “source title | https://…” before saving.');
+      return;
+    }
+    const sourceLinks = parsedSources.filter(
+      (source): source is { label: string; url: string } => source !== null,
+    );
+    setSaving(true);
     try {
       const response = await fetch(
         form.id
@@ -154,7 +163,7 @@ export default function BitcoinHistoryAdminPage() {
         {
           method: form.id ? 'PATCH' : 'POST',
           headers: { 'Content-Type': 'application/json' },
-          body: JSON.stringify(toInput(form)),
+          body: JSON.stringify(toInput(form, sourceLinks)),
         },
       );
       const result = (await response.json()) as { error?: string };
@@ -205,7 +214,8 @@ export default function BitcoinHistoryAdminPage() {
     );
   }
 
-  const dateType = form.datePrecision === 'day' ? 'date' : form.datePrecision;
+  const dateType =
+    form.datePrecision === 'day' ? 'date' : form.datePrecision === 'month' ? 'month' : 'text';
 
   return (
     <main className="min-h-screen bg-zinc-50 px-4 py-8 text-zinc-900 sm:px-6">
@@ -345,7 +355,17 @@ export default function BitcoinHistoryAdminPage() {
               </label>
               <label className="grid gap-1.5 text-sm font-medium">
                 Event date
-                <input required type={dateType} value={form.date} onChange={(e) => setForm({ ...form, date: e.target.value })} className="min-h-10 rounded-lg border border-zinc-300 px-3 font-normal" />
+                <input
+                  required
+                  type={dateType}
+                  inputMode={form.datePrecision === 'year' ? 'numeric' : undefined}
+                  maxLength={form.datePrecision === 'year' ? 4 : undefined}
+                  pattern={form.datePrecision === 'year' ? '[0-9]{4}' : undefined}
+                  placeholder={form.datePrecision === 'year' ? 'YYYY' : undefined}
+                  value={form.date}
+                  onChange={(e) => setForm({ ...form, date: e.target.value })}
+                  className="min-h-10 rounded-lg border border-zinc-300 px-3 font-normal"
+                />
               </label>
             </div>
 

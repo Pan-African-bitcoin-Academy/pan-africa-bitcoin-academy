@@ -150,7 +150,14 @@ interface MarketData {
   prices: PricePoint[];
   candles: MarketCandle[];
   candleError: string | null;
+  marketCapHistory: MarketMetricPoint[];
+  tradingVolumeHistory: MarketMetricPoint[];
   source: string;
+}
+
+interface MarketMetricPoint {
+  timestamp: number;
+  value: number;
 }
 
 interface MarketCandle {
@@ -159,6 +166,44 @@ interface MarketCandle {
   high: number;
   low: number;
   close: number;
+}
+
+const BITCOIN_SUBSIDY_BY_ERA = [
+  { era: '2009', subsidy: 50 },
+  { era: '2012', subsidy: 25 },
+  { era: '2016', subsidy: 12.5 },
+  { era: '2020', subsidy: 6.25 },
+  { era: '2024', subsidy: 3.125 },
+];
+
+function synchronizeActiveCandle(
+  candles: MarketCandle[],
+  currentPrice: number,
+  quoteTimestamp: number,
+) {
+  if (candles.length < 2 || !Number.isFinite(currentPrice) || currentPrice <= 0) return candles;
+
+  const latestIndex = candles.length - 1;
+  const previous = candles[latestIndex - 1];
+  const latest = candles[latestIndex];
+  const interval = latest.timestamp - previous.timestamp;
+  const isActiveCandle =
+    interval > 0 &&
+    Number.isFinite(quoteTimestamp) &&
+    quoteTimestamp >= latest.timestamp &&
+    quoteTimestamp < latest.timestamp + interval;
+
+  if (!isActiveCandle) return candles;
+
+  return [
+    ...candles.slice(0, latestIndex),
+    {
+      ...latest,
+      high: Math.max(latest.high, currentPrice),
+      low: Math.min(latest.low, currentPrice),
+      close: currentPrice,
+    },
+  ];
 }
 
 const STORAGE_KEY = 'pba-dca-v1';
@@ -314,11 +359,13 @@ function isPricePoint(value: unknown): value is PricePoint {
 function CandleChart({
   data,
   currentPrice,
+  currentPriceUpdatedAt,
   currency,
   customRange,
 }: {
   data: MarketCandle[];
   currentPrice: number | null;
+  currentPriceUpdatedAt: string;
   currency: string;
   customRange: boolean;
 }) {
@@ -415,7 +462,17 @@ function CandleChart({
 
   const lastCandle  = viewData[viewData.length - 1];
   const lastCandleX = left + (viewData.length - 0.5) * candleStep;
-  const latestCandleVisible = safePanStart + viewData.length === data.length;
+  const previousCandle = data[data.length - 2];
+  const candleInterval = previousCandle && lastCandle
+    ? lastCandle.timestamp - previousCandle.timestamp
+    : 0;
+  const currentQuoteTimestamp = Date.parse(currentPriceUpdatedAt);
+  const liveCandleActive = candleInterval > 0 &&
+    Number.isFinite(currentQuoteTimestamp) &&
+    currentQuoteTimestamp >= (data[data.length - 1]?.timestamp ?? Infinity) &&
+    currentQuoteTimestamp < (data[data.length - 1]?.timestamp ?? -Infinity) + candleInterval;
+  const latestDataVisible = safePanStart + viewData.length === data.length;
+  const spotMarkerX = liveCandleActive ? lastCandleX : width - right - 6;
   const priceY = validCurrentPrice !== null &&
     validCurrentPrice >= minViewPrice &&
     validCurrentPrice <= maxViewPrice
@@ -620,19 +677,19 @@ function CandleChart({
             );
           })}
 
-          {/* ── Live price line: from last candle to right label, pulsing dot on the live candle ── */}
+          {/* ── Spot price line; stale OHLC is marked at the chart edge, not on an old candle ── */}
           {validCurrentPrice !== null && priceY !== null && (
             <g>
               {/* Dashed line from last candle to right price label */}
               <line x1={left} x2={width - right + 1} y1={priceY} y2={priceY} stroke="#f97602" strokeDasharray="5 3" strokeWidth="1.5" />
-              {/* Pulsing dot ON the live candle column */}
-              {latestCandleVisible && <>
-                <circle cx={lastCandleX} cy={priceY} r="8" fill="#f97602" opacity="0.15" />
-                <circle cx={lastCandleX} cy={priceY} r="4" fill="#f97602" />
+              {/* Only place the spot dot on the candle when both share the active interval. */}
+              {latestDataVisible && <>
+                <circle cx={spotMarkerX} cy={priceY} r="8" fill="#f97602" opacity="0.15" />
+                <circle cx={spotMarkerX} cy={priceY} r="4" fill="#f97602" />
               </>}
               <rect x={width - right + 4} y={priceY - 11} width={right - 8} height="22" rx="5" fill="#f97602" />
               <text x={width - right / 2 + 2} y={priceY + 4} textAnchor="middle" fill="white" fontSize="11" fontWeight="700">
-                {axisCurrency.format(validCurrentPrice)}
+                {formatMarketCurrency(validCurrentPrice, currency, 0)}
               </text>
               <line x1={width - right} x2={width - right + 4} y1={priceY} y2={priceY} stroke="#f97602" strokeWidth="1.5" />
             </g>
@@ -1264,7 +1321,9 @@ export default function DcaExperience() {
       if (
         !Number.isFinite(result.currentPrice) ||
         !Array.isArray(result.prices) ||
-        !Array.isArray(result.candles)
+        !Array.isArray(result.candles) ||
+        !Array.isArray(result.marketCapHistory) ||
+        !Array.isArray(result.tradingVolumeHistory)
       ) {
         throw new Error('The market data provider returned incomplete information.');
       }
@@ -1897,18 +1956,25 @@ export default function DcaExperience() {
       : null;
   const marketCandles = useMemo(() => {
     if (!displayMarket) return [];
+    let candles: MarketCandle[];
     if (marketDays === 'custom') {
       const start = Date.parse(`${customMarketStart}T00:00:00.000Z`);
       const end = Date.parse(`${customMarketEnd}T23:59:59.999Z`);
       if (!Number.isFinite(start) || !Number.isFinite(end) || start >= end) return [];
-      return displayMarket.candles.filter(
+      candles = displayMarket.candles.filter(
         (candle) => candle.timestamp >= start && candle.timestamp <= end,
       );
+    } else {
+      const start = Date.now() - Number(marketDays) * 24 * 60 * 60 * 1000;
+      candles = marketDays === 'max'
+        ? displayMarket.candles
+        : displayMarket.candles.filter((candle) => candle.timestamp >= start);
     }
-    const start = Date.now() - Number(marketDays) * 24 * 60 * 60 * 1000;
-    return marketDays === 'max'
-      ? displayMarket.candles
-      : displayMarket.candles.filter((candle) => candle.timestamp >= start);
+    return synchronizeActiveCandle(
+      candles,
+      displayMarket.currentPrice,
+      Date.parse(displayMarket.lastUpdated),
+    );
   }, [customMarketEnd, customMarketStart, displayMarket, marketDays]);
 
   // --- Wallet callbacks (additive — DCA records unaffected) ---
@@ -2033,6 +2099,9 @@ export default function DcaExperience() {
           <h1 className="text-3xl font-bold tracking-tight text-zinc-900 sm:text-4xl lg:text-5xl">
             {t.hero.title_start} <span className="text-[#f97602]">{t.hero.title_highlight}</span>
           </h1>
+          <p className="mt-2 max-w-2xl text-sm leading-6 text-zinc-600 sm:text-base">
+            {t.hero.subtitle}
+          </p>
         </div>
         <div className="flex flex-col sm:flex-row sm:items-center gap-2.5 sm:gap-3">
           <div className="flex items-center gap-2">
@@ -2053,8 +2122,8 @@ export default function DcaExperience() {
         </div>
       </header>
 
-      <nav aria-label="DCA sections" className="-mx-3 mb-6 overflow-x-auto px-3 sm:mx-0 sm:px-0 scrollbar-none [-webkit-overflow-scrolling:touch]">
-        <div className="flex min-w-max gap-1.5 rounded-2xl border border-zinc-200 bg-zinc-100/80 p-1.5 shadow-xs">
+      <nav aria-label="DCA sections" className="mb-6">
+        <div className="grid grid-cols-2 gap-1.5 rounded-2xl border border-zinc-200 bg-zinc-100/80 p-1.5 shadow-xs sm:grid-cols-3 lg:flex lg:flex-wrap">
           {[
             { id: 'overview' as Section, label: t.nav.overview, icon: Gauge },
             { id: 'learn' as Section, label: t.nav.learn, icon: BookOpen },
@@ -2074,7 +2143,7 @@ export default function DcaExperience() {
                   ? `${label} (${t.nav.sign_in_required})`
                   : undefined
               }
-              className={`inline-flex min-h-10 items-center gap-2 rounded-xl px-3.5 text-sm font-semibold transition active:scale-[0.98] ${
+              className={`inline-flex min-h-11 min-w-0 w-full items-center justify-center gap-2 rounded-xl px-2.5 text-center text-xs font-semibold transition active:scale-[0.98] sm:text-sm lg:w-auto lg:px-3.5 ${
                 section === id
                   ? 'bg-[#f97602] text-white shadow-xs'
                   : 'text-zinc-600 hover:bg-white hover:text-zinc-900'
@@ -2174,9 +2243,15 @@ export default function DcaExperience() {
           <div className="grid gap-5 xl:grid-cols-[1.35fr_0.65fr]">
             <Panel className="border-zinc-200 bg-white">
               <div className="relative">
+                <p className="mb-2 text-xs font-bold uppercase tracking-[0.14em] text-[#f97602]">
+                  {t.overview.tagline}
+                </p>
                 <h2 className="max-w-2xl text-2xl font-bold leading-tight text-zinc-900 sm:text-3xl">
                   {t.overview.heading}
                 </h2>
+                <p className="mt-3 max-w-2xl text-sm leading-6 text-zinc-600">
+                  {t.overview.body}
+                </p>
                 <div className="mt-6 flex flex-wrap gap-3">
                   <PrimaryButton onClick={() => setSectionAndScroll('learn')}>
                     {t.overview.btn_learn} <ArrowRight className="h-4 w-4" aria-hidden="true" />
@@ -2204,18 +2279,21 @@ export default function DcaExperience() {
             <InfoCard
               number="01"
               title={t.overview.card_01_title}
+              description={t.overview.card_01_text}
               action={t.overview.card_01_action}
               onClick={() => setSectionAndScroll('learn')}
             />
             <InfoCard
               number="02"
               title={t.overview.card_02_title}
+              description={t.overview.card_02_text}
               action={t.overview.card_02_action}
               onClick={() => setSectionAndScroll('planner')}
             />
             <InfoCard
               number="03"
               title={t.overview.card_03_title}
+              description={t.overview.card_03_text}
               action={t.overview.card_03_action}
               onClick={() => setSectionAndScroll('dashboard')}
             />
@@ -3418,6 +3496,7 @@ export default function DcaExperience() {
                   key={`${marketDays}-${marketCurrency}`}
                   data={marketCandles}
                   currentPrice={displayMarket?.currentPrice ?? null}
+                  currentPriceUpdatedAt={displayMarket?.lastUpdated ?? ''}
                   currency={marketCurrency}
                   customRange={marketDays === 'custom'}
                 />
@@ -3526,6 +3605,8 @@ export default function DcaExperience() {
                     </ResponsiveContainer>
                   </div>
                 </>
+              ) : marketLoading ? (
+                <p className="py-12 text-center text-sm text-zinc-500" role="status">{t.market.chart_loading}</p>
               ) : <p className="py-12 text-center text-sm text-zinc-500">{t.market.chart_no_data}</p>}
               <BitcoinHistoryTimeline
                 events={historyEvents}
@@ -3574,6 +3655,152 @@ export default function DcaExperience() {
                   : '—'}
               />
             </div>
+            <p className="text-xs text-zinc-500">{t.market.overview_charts_note}</p>
+            <div className="grid gap-4 xl:grid-cols-2">
+              <Panel>
+                <h4 className="font-semibold text-zinc-900">{t.market.chart_market_cap_title}</h4>
+                {displayMarket?.marketCapHistory.length ? (
+                  <div className="mt-3 h-64 w-full min-w-0">
+                    <ResponsiveContainer width="100%" height="100%">
+                      <AreaChart data={displayMarket.marketCapHistory} margin={{ top: 8, right: 12, left: 4, bottom: 0 }}>
+                        <CartesianGrid strokeDasharray="3 3" vertical={false} />
+                        <XAxis
+                          dataKey="timestamp"
+                          type="number"
+                          scale="time"
+                          domain={['dataMin', 'dataMax']}
+                          minTickGap={32}
+                          tickFormatter={(value: number) => formatChartDate(new Date(value).toISOString())}
+                          tick={{ fontSize: 10, fill: '#71717a' }}
+                        />
+                        <YAxis
+                          width={64}
+                          tickFormatter={(value: number) => formatMarketCompact(value, marketCurrency)}
+                          tick={{ fontSize: 10, fill: '#71717a' }}
+                        />
+                        <Tooltip
+                          labelFormatter={(value) => formatDate(new Date(Number(value)).toISOString())}
+                          formatter={(value) => [
+                            formatMarketCurrency(Number(value), marketCurrency, 0),
+                            t.market.stat_market_cap,
+                          ]}
+                        />
+                        <Area
+                          type="linear"
+                          dataKey="value"
+                          stroke="#f97602"
+                          strokeWidth={1.5}
+                          fill="#f97602"
+                          fillOpacity={0.12}
+                          isAnimationActive={false}
+                        />
+                      </AreaChart>
+                    </ResponsiveContainer>
+                  </div>
+                ) : marketLoading ? (
+                  <p className="py-12 text-center text-sm text-zinc-500" role="status">{t.market.chart_loading}</p>
+                ) : <p className="py-12 text-center text-sm text-zinc-500">{t.market.chart_no_data}</p>}
+              </Panel>
+
+              <Panel>
+                <h4 className="font-semibold text-zinc-900">{t.market.chart_volume_title}</h4>
+                {displayMarket?.tradingVolumeHistory.length ? (
+                  <div className="mt-3 h-64 w-full min-w-0">
+                    <ResponsiveContainer width="100%" height="100%">
+                      <AreaChart data={displayMarket.tradingVolumeHistory} margin={{ top: 8, right: 12, left: 4, bottom: 0 }}>
+                        <CartesianGrid strokeDasharray="3 3" vertical={false} />
+                        <XAxis
+                          dataKey="timestamp"
+                          type="number"
+                          scale="time"
+                          domain={['dataMin', 'dataMax']}
+                          minTickGap={32}
+                          tickFormatter={(value: number) => formatChartDate(new Date(value).toISOString())}
+                          tick={{ fontSize: 10, fill: '#71717a' }}
+                        />
+                        <YAxis
+                          width={64}
+                          tickFormatter={(value: number) => formatMarketCompact(value, marketCurrency)}
+                          tick={{ fontSize: 10, fill: '#71717a' }}
+                        />
+                        <Tooltip
+                          labelFormatter={(value) => formatDate(new Date(Number(value)).toISOString())}
+                          formatter={(value) => [
+                            formatMarketCurrency(Number(value), marketCurrency, 0),
+                            t.market.stat_volume,
+                          ]}
+                        />
+                        <Area
+                          type="linear"
+                          dataKey="value"
+                          stroke="#64748b"
+                          strokeWidth={1.5}
+                          fill="#64748b"
+                          fillOpacity={0.12}
+                          isAnimationActive={false}
+                        />
+                      </AreaChart>
+                    </ResponsiveContainer>
+                  </div>
+                ) : marketLoading ? (
+                  <p className="py-12 text-center text-sm text-zinc-500" role="status">{t.market.chart_loading}</p>
+                ) : <p className="py-12 text-center text-sm text-zinc-500">{t.market.chart_no_data}</p>}
+              </Panel>
+
+              <Panel>
+                <h4 className="font-semibold text-zinc-900">{t.market.chart_supply_title}</h4>
+                {displayMarket?.circulatingSupply != null &&
+                displayMarket.maxSupply != null &&
+                displayMarket.circulatingSupply >= 0 &&
+                displayMarket.maxSupply >= displayMarket.circulatingSupply ? (
+                  <div className="mt-3 h-64 w-full min-w-0">
+                    <ResponsiveContainer width="100%" height="100%">
+                      <BarChart
+                        data={[{
+                          name: 'BTC',
+                          circulating: displayMarket.circulatingSupply,
+                          remaining: displayMarket.maxSupply - displayMarket.circulatingSupply,
+                        }]}
+                        layout="vertical"
+                        margin={{ top: 16, right: 16, left: 8, bottom: 8 }}
+                      >
+                        <CartesianGrid vertical={false} />
+                        <XAxis type="number" domain={[0, displayMarket.maxSupply]} hide />
+                        <YAxis type="category" dataKey="name" hide />
+                        <Tooltip
+                          formatter={(value, name) => [
+                            `${Number(value).toLocaleString('en-US', { maximumFractionDigits: 0 })} BTC`,
+                            name === 'circulating' ? t.market.supply_circulating : t.market.supply_remaining,
+                          ]}
+                        />
+                        <Legend
+                          formatter={(value) => value === 'circulating'
+                            ? t.market.supply_circulating
+                            : t.market.supply_remaining}
+                        />
+                        <Bar dataKey="circulating" stackId="supply" fill="#f97602" />
+                        <Bar dataKey="remaining" stackId="supply" fill="#d4d4d8" />
+                      </BarChart>
+                    </ResponsiveContainer>
+                  </div>
+                ) : <p className="py-12 text-center text-sm text-zinc-500">{t.market.chart_no_data}</p>}
+              </Panel>
+
+              <Panel>
+                <h4 className="font-semibold text-zinc-900">{t.market.chart_subsidy_title}</h4>
+                <div className="mt-3 h-64 w-full min-w-0">
+                  <ResponsiveContainer width="100%" height="100%">
+                    <BarChart data={BITCOIN_SUBSIDY_BY_ERA} margin={{ top: 12, right: 16, left: 4, bottom: 0 }}>
+                      <CartesianGrid strokeDasharray="3 3" vertical={false} />
+                      <XAxis dataKey="era" tick={{ fontSize: 11, fill: '#71717a' }} />
+                      <YAxis tickFormatter={(value: number) => `${value} BTC`} tick={{ fontSize: 10, fill: '#71717a' }} />
+                      <Tooltip formatter={(value) => [`${value} BTC`, t.market.halving_subsidy]} />
+                      <Bar dataKey="subsidy" fill="#64748b" radius={[4, 4, 0, 0]} />
+                    </BarChart>
+                  </ResponsiveContainer>
+                </div>
+              </Panel>
+            </div>
             <Panel>
               <h4 className="font-semibold text-zinc-900">{t.market.halving_title}</h4>
               <div className="mt-3 grid gap-3 sm:grid-cols-2 xl:grid-cols-4">
@@ -3588,6 +3815,31 @@ export default function DcaExperience() {
                   value={displayMarket?.networkStats?.blocksUntilHalving.toLocaleString('en-US') ?? '—'}
                 />
               </div>
+              {displayMarket?.networkStats && (
+                <div className="mt-5">
+                  <div className="mb-2 flex items-center justify-between gap-3 text-xs text-zinc-600">
+                    <span>{t.market.halving_cycle_progress}</span>
+                    <span className="font-semibold tabular-nums">
+                      {(((210_000 - displayMarket.networkStats.blocksUntilHalving) / 210_000) * 100).toFixed(1)}%
+                    </span>
+                  </div>
+                  <div
+                    className="h-2 overflow-hidden rounded-full bg-zinc-100"
+                    role="progressbar"
+                    aria-label={t.market.halving_cycle_progress}
+                    aria-valuemin={0}
+                    aria-valuemax={100}
+                    aria-valuenow={Number((((210_000 - displayMarket.networkStats.blocksUntilHalving) / 210_000) * 100).toFixed(1))}
+                  >
+                    <div
+                      className="h-full rounded-full bg-orange-500 transition-[width]"
+                      style={{
+                        width: `${((210_000 - displayMarket.networkStats.blocksUntilHalving) / 210_000) * 100}%`,
+                      }}
+                    />
+                  </div>
+                </div>
+              )}
               <p className="mt-3 text-xs text-zinc-500">
                 {t.market.halving_estimate_note}
                 {displayMarket?.networkStats ? ` · ${t.market.halving_block_height} ${displayMarket.networkStats.blockHeight.toLocaleString('en-US')}` : ''}
@@ -3736,19 +3988,22 @@ function MarketSnapshot({
 function InfoCard({
   number,
   title,
+  description,
   action,
   onClick,
 }: {
   number: string;
   title: string;
+  description: string;
   action: string;
   onClick: () => void;
 }) {
   return (
-    <Panel className="border-zinc-200 bg-white shadow-xs hover:border-orange-300/60 transition-colors">
+    <Panel className="flex h-full flex-col border-zinc-200 bg-white shadow-xs transition-colors hover:border-orange-300/60">
       <p className="text-xs font-bold tracking-[0.16em] text-[#f97602]">{number}</p>
       <h3 className="mt-2 text-lg font-bold text-zinc-900">{title}</h3>
-      <button type="button" onClick={onClick} className="mt-4 inline-flex min-h-10 items-center gap-2 text-sm font-semibold text-[#f97602] hover:text-[#d46200]">
+      <p className="mt-2 text-sm leading-6 text-zinc-600">{description}</p>
+      <button type="button" onClick={onClick} className="mt-auto inline-flex min-h-10 items-center gap-2 pt-4 text-sm font-semibold text-[#f97602] hover:text-[#d46200]">
         {action} <ArrowRight className="h-4 w-4" aria-hidden="true" />
       </button>
     </Panel>

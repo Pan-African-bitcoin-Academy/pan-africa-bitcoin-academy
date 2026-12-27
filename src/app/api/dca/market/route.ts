@@ -90,7 +90,7 @@ export async function GET(request: NextRequest) {
   if (!ALLOWED_RANGES.has(requestedRange)) {
     return NextResponse.json({ error: 'Unsupported historical range.' }, { status: 400 });
   }
-  const chartDays = requestedRange === 'max' ? '365' : requestedRange;
+  const candleDays = requestedRange === 'max' ? '365' : requestedRange;
 
   try {
     const [marketResponse, historyResponse, ohlcResponse, globalResponse, networkStats] = await Promise.all([
@@ -98,12 +98,12 @@ export async function GET(request: NextRequest) {
         next: { revalidate: 30 },
         signal: AbortSignal.timeout(15_000),
       }),
-      fetch(`${COINGECKO_API}/coins/bitcoin/market_chart?vs_currency=${currency}&days=${chartDays}`, {
+      fetch(`${COINGECKO_API}/coins/bitcoin/market_chart?vs_currency=${currency}&days=${requestedRange}`, {
         next: { revalidate: 3600 },
         signal: AbortSignal.timeout(15_000),
       }),
-      fetch(`${COINGECKO_API}/coins/bitcoin/ohlc?vs_currency=${currency}&days=${chartDays}`, {
-        next: { revalidate: 3600 },
+      fetch(`${COINGECKO_API}/coins/bitcoin/ohlc?vs_currency=${currency}&days=${candleDays}`, {
+        next: { revalidate: 30 },
         signal: AbortSignal.timeout(15_000),
       })
         .catch((error: unknown) => {
@@ -140,7 +140,11 @@ export async function GET(request: NextRequest) {
       ath_date: string | null;
       last_updated: string;
     }>;
-    const history = (await historyResponse.json()) as { prices?: unknown };
+    const history = (await historyResponse.json()) as {
+      prices?: unknown;
+      market_caps?: unknown;
+      total_volumes?: unknown;
+    };
     const ohlc = ohlcResponse?.ok ? ((await ohlcResponse.json()) as unknown) : [];
     if (!ohlcResponse?.ok) {
       console.error(`CoinGecko OHLC request returned ${ohlcResponse?.status ?? 'a network error'}.`);
@@ -160,6 +164,10 @@ export async function GET(request: NextRequest) {
     }
     const bitcoin = market[0];
     const prices = Array.isArray(history.prices) ? history.prices.filter(isPriceTuple) : [];
+    const marketCaps = Array.isArray(history.market_caps) ? history.market_caps.filter(isPriceTuple) : [];
+    const tradingVolumes = Array.isArray(history.total_volumes)
+      ? history.total_volumes.filter(isPriceTuple)
+      : [];
     const candles = Array.isArray(ohlc) ? ohlc.filter(isOhlcTuple) : [];
     const candleError = candles.length
       ? null
@@ -205,6 +213,8 @@ export async function GET(request: NextRequest) {
         lastUpdated: bitcoin.last_updated,
         currency,
         prices: prices.map(([timestamp, price]) => ({ timestamp, price })),
+        marketCapHistory: marketCaps.map(([timestamp, value]) => ({ timestamp, value })),
+        tradingVolumeHistory: tradingVolumes.map(([timestamp, value]) => ({ timestamp, value })),
         candles: candles.map(([timestamp, open, high, low, close]) => ({
           timestamp,
           open,
