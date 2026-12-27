@@ -50,6 +50,10 @@ import ConnectWalletModal from '@/components/dca/ConnectWalletModal';
 import { NotificationBell } from '@/components/dca/NotificationBell';
 import { SmartAlertsModal } from '@/components/dca/SmartAlertsModal';
 import { DcaHealthScoreCard } from '@/components/dca/DcaHealthScoreCard';
+import {
+  BitcoinHistoryTimeline,
+  bitcoinHistoryCategoryStyles,
+} from '@/components/dca/BitcoinHistoryTimeline';
 import WalletDashboard, {
   type ManualPortfolioRecord,
   type WalletRecord,
@@ -68,6 +72,8 @@ import {
   Line,
   LineChart,
   ResponsiveContainer,
+  ReferenceArea,
+  ReferenceLine,
   Tooltip,
   XAxis,
   YAxis,
@@ -75,6 +81,7 @@ import {
 import { useAuth } from '@/hooks/useAuth';
 import { useLanguage } from '@/contexts/LanguageContext';
 import { getDcaCopy } from '@/lib/translations/dca';
+import type { BitcoinHistoryEvent } from '@/lib/bitcoin-history';
 import { cn } from '@/lib/styles';
 import {
   getNextPurchaseDate,
@@ -214,6 +221,26 @@ function todayInputValue() {
 
 function dateOffset(days: number) {
   return new Date(Date.now() + days * 24 * 60 * 60 * 1000).toISOString().slice(0, 10);
+}
+
+function formatHistoryEventDate(event: BitcoinHistoryEvent) {
+  if (event.date_precision === 'year') return event.event_date.slice(0, 4);
+  const date = new Date(`${event.event_date}T00:00:00.000Z`);
+  if (event.date_precision === 'month') {
+    return new Intl.DateTimeFormat('en', { month: 'long', year: 'numeric', timeZone: 'UTC' }).format(date);
+  }
+  return new Intl.DateTimeFormat('en', { dateStyle: 'medium', timeZone: 'UTC' }).format(date);
+}
+
+function getHistoryEventChartRange(event: BitcoinHistoryEvent) {
+  const [yearText, monthText] = event.event_date.split('-');
+  const year = Number(yearText);
+  const start = new Date(`${event.event_date}T00:00:00.000Z`).getTime();
+  if (event.date_precision === 'day') return { start, end: start };
+  const end = event.date_precision === 'year'
+    ? Date.UTC(year + 1, 0, 1) - 1
+    : Date.UTC(year, Number(monthText), 0);
+  return { start, end };
 }
 
 function formatCurrency(value: number, maximumFractionDigits = 2) {
@@ -1081,6 +1108,10 @@ export default function DcaExperience() {
   const [historicalPriceCoverage, setHistoricalPriceCoverage] = useState<'since2020' | 'all'>('since2020');
   const [historicalPriceError, setHistoricalPriceError] = useState('');
   const [historicalPriceLoading, setHistoricalPriceLoading] = useState(false);
+  const [historyEvents, setHistoryEvents] = useState<BitcoinHistoryEvent[]>([]);
+  const [historyEventsLoading, setHistoryEventsLoading] = useState(false);
+  const [historyEventsError, setHistoryEventsError] = useState('');
+  const [selectedHistoryEventId, setSelectedHistoryEventId] = useState<string | null>(null);
   const [signInModalOpen, setSignInModalOpen] = useState(false);
   const [smartAlertsOpen, setSmartAlertsOpen] = useState(false);
   const [forgotPasswordOpen, setForgotPasswordOpen] = useState(false);
@@ -1288,6 +1319,26 @@ export default function DcaExperience() {
     }
   }, []);
 
+  const loadHistoryEvents = useCallback(async () => {
+    setHistoryEventsLoading(true);
+    setHistoryEventsError('');
+    try {
+      const response = await fetch('/api/dca/history-events', { cache: 'no-store' });
+      const data = await response.json();
+      if (!response.ok) {
+        throw new Error(typeof data.error === 'string' ? data.error : 'Unable to load historical events.');
+      }
+      if (!Array.isArray(data.events)) {
+        throw new Error('The historical events response was invalid.');
+      }
+      setHistoryEvents(data.events as BitcoinHistoryEvent[]);
+    } catch (error) {
+      setHistoryEventsError(error instanceof Error ? error.message : 'Unable to load historical events.');
+    } finally {
+      setHistoryEventsLoading(false);
+    }
+  }, []);
+
   useEffect(() => {
     void loadMarket(marketDays, marketCurrency);
   }, [loadMarket, marketCurrency, marketDays]);
@@ -1356,6 +1407,12 @@ export default function DcaExperience() {
       setSection(requestedSection);
     }
   }, []);
+
+  useEffect(() => {
+    if (section === 'market' && marketDays === 'max' && !historyEvents.length && !historyEventsError) {
+      void loadHistoryEvents();
+    }
+  }, [historyEvents.length, historyEventsError, loadHistoryEvents, marketDays, section]);
 
   useEffect(() => {
     if (section === 'simulator' && !historicalPrices.length && !historicalPriceError) {
@@ -3399,47 +3456,87 @@ export default function DcaExperience() {
               ) : historicalPriceLoading ? (
                 <LoadingPanel text={t.market.chart_loading} />
               ) : historicalPrices.length ? (
-                <div className="h-80 w-full min-w-0 sm:h-96">
-                  <ResponsiveContainer width="100%" height="100%">
-                    <LineChart data={historicalPrices} margin={{ top: 8, right: 16, left: 4, bottom: 0 }}>
-                      <CartesianGrid strokeDasharray="3 3" vertical={false} />
-                      <XAxis
-                        dataKey="timestamp"
-                        type="number"
-                        scale="time"
-                        domain={['dataMin', 'dataMax']}
-                        minTickGap={32}
-                        tickFormatter={(value: number) => formatChartDate(new Date(value).toISOString())}
-                        tick={{ fontSize: 11, fill: '#71717a' }}
-                      />
-                      <YAxis
-                        width={64}
-                        tickFormatter={formatYAxisCurrency}
-                        tick={{ fontSize: 11, fill: '#71717a' }}
-                        domain={['auto', 'auto']}
-                      />
-                      <Tooltip
-                        labelFormatter={(value) =>
-                          new Intl.DateTimeFormat('en', {
-                            dateStyle: 'medium',
-                            timeZone: 'UTC',
-                          }).format(new Date(Number(value)))
-                        }
-                        formatter={(value) => [formatMarketCurrency(Number(value), 'usd'), 'BTC/USD']}
-                      />
-                      <Line
-                        type="linear"
-                        dataKey="price"
-                        stroke="#f97602"
-                        strokeWidth={1.5}
-                        dot={false}
-                        activeDot={{ r: 4 }}
-                        isAnimationActive={false}
-                      />
-                    </LineChart>
-                  </ResponsiveContainer>
-                </div>
+                <>
+                  {selectedHistoryEventId && (() => {
+                    const selectedEvent = historyEvents.find((event) => event.id === selectedHistoryEventId);
+                    return selectedEvent ? (
+                      <div className="mb-3 rounded-lg border border-orange-200 bg-orange-50 px-4 py-3" role="status">
+                        <p className="text-xs font-semibold uppercase tracking-wide text-orange-800">
+                          {t.market.history_chart_context} · {formatHistoryEventDate(selectedEvent)}
+                        </p>
+                        <p className="mt-1 text-sm font-semibold text-zinc-900">{selectedEvent.title}</p>
+                        <p className="mt-1 text-sm leading-5 text-zinc-700">{selectedEvent.summary}</p>
+                      </div>
+                    ) : null;
+                  })()}
+                  <div className="h-80 w-full min-w-0 sm:h-96">
+                    <ResponsiveContainer width="100%" height="100%">
+                      <LineChart data={historicalPrices} margin={{ top: 8, right: 16, left: 4, bottom: 0 }}>
+                        <CartesianGrid strokeDasharray="3 3" vertical={false} />
+                        <XAxis
+                          dataKey="timestamp"
+                          type="number"
+                          scale="time"
+                          domain={['dataMin', 'dataMax']}
+                          minTickGap={32}
+                          tickFormatter={(value: number) => formatChartDate(new Date(value).toISOString())}
+                          tick={{ fontSize: 11, fill: '#71717a' }}
+                        />
+                        <YAxis
+                          width={64}
+                          tickFormatter={formatYAxisCurrency}
+                          tick={{ fontSize: 11, fill: '#71717a' }}
+                          domain={['auto', 'auto']}
+                        />
+                        <Tooltip
+                          labelFormatter={(value) =>
+                            new Intl.DateTimeFormat('en', {
+                              dateStyle: 'medium',
+                              timeZone: 'UTC',
+                            }).format(new Date(Number(value)))
+                          }
+                          formatter={(value) => [formatMarketCurrency(Number(value), 'usd'), 'BTC/USD']}
+                        />
+                        {selectedHistoryEventId && (() => {
+                          const selectedEvent = historyEvents.find((event) => event.id === selectedHistoryEventId);
+                          if (!selectedEvent) return null;
+                          const range = getHistoryEventChartRange(selectedEvent);
+                          const color = bitcoinHistoryCategoryStyles[selectedEvent.category].marker;
+                          return selectedEvent.date_precision === 'day' ? (
+                            <ReferenceLine x={range.start} stroke={color} strokeDasharray="4 3" />
+                          ) : (
+                            <ReferenceArea
+                              x1={range.start}
+                              x2={range.end}
+                              fill={color}
+                              fillOpacity={0.1}
+                            />
+                          );
+                        })()}
+                        <Line
+                          type="linear"
+                          dataKey="price"
+                          stroke="#f97602"
+                          strokeWidth={1.5}
+                          dot={false}
+                          activeDot={{ r: 4 }}
+                          isAnimationActive={false}
+                        />
+                      </LineChart>
+                    </ResponsiveContainer>
+                  </div>
+                </>
               ) : <p className="py-12 text-center text-sm text-zinc-500">{t.market.chart_no_data}</p>}
+              <BitcoinHistoryTimeline
+                events={historyEvents}
+                prices={historicalPrices}
+                loading={historyEventsLoading}
+                error={historyEventsError}
+                labels={t.market}
+                selectedEventId={selectedHistoryEventId}
+                onSelectEvent={(event) => setSelectedHistoryEventId(event?.id ?? null)}
+                onRetry={() => void loadHistoryEvents()}
+              />
             </Panel>
           )}
           <section aria-labelledby="market-overview-heading" className="space-y-3">

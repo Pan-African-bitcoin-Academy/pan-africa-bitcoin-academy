@@ -4662,6 +4662,14 @@ export default function AdminDashboardPage() {
           {/* Social Media Manager Dedicated Dashboard Link */}
           <div className="pt-2 mt-2 border-t border-zinc-800">
             <Link
+              href="/admin/bitcoin-history"
+              onClick={() => setMobileMenuOpen(false)}
+              className="w-full flex items-center gap-3 px-3 py-2.5 rounded-lg text-sm font-medium text-zinc-400 hover:bg-zinc-800/70 hover:text-zinc-200 transition"
+            >
+              <History className="h-5 w-5 flex-shrink-0" />
+              {!sidebarCollapsed && <span className="flex-1 text-left">Bitcoin History</span>}
+            </Link>
+            <Link
               href="/admin/social-media"
               onClick={() => setMobileMenuOpen(false)}
               className="w-full flex items-center gap-3 px-3 py-2.5 rounded-lg text-sm font-medium text-[#F97602] hover:bg-zinc-800/70 transition"
