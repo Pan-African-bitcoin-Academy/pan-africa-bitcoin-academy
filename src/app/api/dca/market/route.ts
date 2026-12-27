@@ -1,7 +1,59 @@
 import { NextRequest, NextResponse } from 'next/server';
 
-const ALLOWED_RANGES = new Set(['7', '30', '90', '180', '365', 'max']);
+const ALLOWED_RANGES = new Set(['1', '7', '30', '90', '180', '365', 'max']);
+const ALLOWED_CURRENCIES = new Set(['usd', 'eur', 'gbp']);
 const COINGECKO_API = 'https://api.coingecko.com/api/v3';
+const BLOCKCHAIN_API = 'https://blockchain.info';
+const HALVING_INTERVAL = 210_000;
+const HISTORICAL_HALVING_DATES: Record<number, string> = {
+  1: '2012-11-28',
+  2: '2016-07-09',
+  3: '2020-05-11',
+  4: '2024-04-20',
+};
+
+interface BitcoinNetworkStats {
+  blockHeight: number;
+  blockSubsidy: number;
+  blocksUntilHalving: number;
+  estimatedNextHalving: string;
+  previousHalvingDate: string | null;
+}
+
+async function getBitcoinNetworkStats(): Promise<BitcoinNetworkStats | null> {
+  try {
+    const heightResponse = await fetch(`${BLOCKCHAIN_API}/q/getblockcount?cors=true`, {
+      next: { revalidate: 300 },
+      signal: AbortSignal.timeout(10_000),
+    });
+    if (!heightResponse.ok) {
+      console.error(`Bitcoin block-height provider returned ${heightResponse.status}.`);
+      return null;
+    }
+
+    const blockHeight = Number((await heightResponse.text()).trim());
+    if (!Number.isSafeInteger(blockHeight) || blockHeight < 0) {
+      console.error('Bitcoin block-height provider returned an invalid value.');
+      return null;
+    }
+
+    const halvingNumber = Math.floor(blockHeight / HALVING_INTERVAL);
+    const nextHalvingHeight = (halvingNumber + 1) * HALVING_INTERVAL;
+
+    return {
+      blockHeight,
+      blockSubsidy: 50 / 2 ** halvingNumber,
+      blocksUntilHalving: nextHalvingHeight - blockHeight,
+      estimatedNextHalving: new Date(
+        Date.now() + (nextHalvingHeight - blockHeight) * 10 * 60 * 1000,
+      ).toISOString(),
+      previousHalvingDate: HISTORICAL_HALVING_DATES[halvingNumber] ?? null,
+    };
+  } catch (error) {
+    console.error('Unable to load Bitcoin network stats:', error);
+    return null;
+  }
+}
 
 type PriceTuple = [number, number];
 type OhlcTuple = [number, number, number, number, number];
@@ -28,22 +80,44 @@ function isOhlcTuple(value: unknown): value is OhlcTuple {
 }
 
 export async function GET(request: NextRequest) {
-  const requestedRange = request.nextUrl.searchParams.get('days') ?? '365';
-  const days = ALLOWED_RANGES.has(requestedRange) ? requestedRange : '365';
+  const { searchParams } = request.nextUrl;
+  const requestedRange = searchParams.get('days') ?? '365';
+  const currency = (searchParams.get('currency') ?? 'usd').toLowerCase();
+
+  if (!ALLOWED_CURRENCIES.has(currency)) {
+    return NextResponse.json({ error: 'Unsupported market currency.' }, { status: 400 });
+  }
+  if (!ALLOWED_RANGES.has(requestedRange)) {
+    return NextResponse.json({ error: 'Unsupported historical range.' }, { status: 400 });
+  }
+  const chartDays = requestedRange === 'max' ? '365' : requestedRange;
 
   try {
-    const [marketResponse, historyResponse, ohlcResponse] = await Promise.all([
-      fetch(`${COINGECKO_API}/coins/markets?vs_currency=usd&ids=bitcoin&price_change_percentage=24h`, {
-        next: { revalidate: 300 },
+    const [marketResponse, historyResponse, ohlcResponse, globalResponse, networkStats] = await Promise.all([
+      fetch(`${COINGECKO_API}/coins/markets?vs_currency=${currency}&ids=bitcoin&price_change_percentage=24h`, {
+        next: { revalidate: 30 },
+        signal: AbortSignal.timeout(15_000),
       }),
-      fetch(`${COINGECKO_API}/coins/bitcoin/market_chart?vs_currency=usd&days=${days}`, {
+      fetch(`${COINGECKO_API}/coins/bitcoin/market_chart?vs_currency=${currency}&days=${chartDays}`, {
         next: { revalidate: 3600 },
+        signal: AbortSignal.timeout(15_000),
       }),
-      days === 'max'
-        ? Promise.resolve(null)
-        : fetch(`${COINGECKO_API}/coins/bitcoin/ohlc?vs_currency=usd&days=${days}`, {
-            next: { revalidate: 3600 },
-          }),
+      fetch(`${COINGECKO_API}/coins/bitcoin/ohlc?vs_currency=${currency}&days=${chartDays}`, {
+        next: { revalidate: 3600 },
+        signal: AbortSignal.timeout(15_000),
+      })
+        .catch((error: unknown) => {
+          console.error('CoinGecko OHLC request failed:', error);
+          return null;
+        }),
+      fetch(`${COINGECKO_API}/global`, {
+        next: { revalidate: 300 },
+        signal: AbortSignal.timeout(15_000),
+      }).catch((error: unknown) => {
+        console.error('CoinGecko global market request failed:', error);
+        return null;
+      }),
+      getBitcoinNetworkStats(),
     ]);
 
     if (!marketResponse.ok || !historyResponse.ok) {
@@ -58,10 +132,32 @@ export async function GET(request: NextRequest) {
       price_change_percentage_24h: number | null;
       high_24h: number | null;
       low_24h: number | null;
+      market_cap: number | null;
+      total_volume: number | null;
+      circulating_supply: number | null;
+      max_supply: number | null;
+      ath: number | null;
+      ath_date: string | null;
       last_updated: string;
     }>;
     const history = (await historyResponse.json()) as { prices?: unknown };
     const ohlc = ohlcResponse?.ok ? ((await ohlcResponse.json()) as unknown) : [];
+    if (!ohlcResponse?.ok) {
+      console.error(`CoinGecko OHLC request returned ${ohlcResponse?.status ?? 'a network error'}.`);
+    }
+    if (globalResponse && !globalResponse.ok) {
+      console.error(`CoinGecko global market request returned ${globalResponse.status}.`);
+    }
+    let global: { data?: { market_cap_percentage?: { btc?: unknown } } } | null = null;
+    try {
+      if (globalResponse?.ok) {
+        global = (await globalResponse.json()) as {
+          data?: { market_cap_percentage?: { btc?: unknown } };
+        };
+      }
+    } catch (error) {
+      console.error('CoinGecko global market response was invalid:', error);
+    }
     const bitcoin = market[0];
     const prices = Array.isArray(history.prices) ? history.prices.filter(isPriceTuple) : [];
     const candles = Array.isArray(ohlc) ? ohlc.filter(isOhlcTuple) : [];
@@ -80,13 +176,34 @@ export async function GET(request: NextRequest) {
       );
     }
 
+    const marketCapDominance = global?.data?.market_cap_percentage?.btc;
+    const absoluteChange24h =
+      bitcoin.price_change_percentage_24h == null ||
+      bitcoin.price_change_percentage_24h <= -100
+        ? null
+        : bitcoin.current_price -
+          bitcoin.current_price / (1 + bitcoin.price_change_percentage_24h / 100);
+
     return NextResponse.json(
       {
         currentPrice: bitcoin.current_price,
         change24h: bitcoin.price_change_percentage_24h,
+        absoluteChange24h,
         high24h: bitcoin.high_24h,
         low24h: bitcoin.low_24h,
+        marketCap: bitcoin.market_cap,
+        tradingVolume24h: bitcoin.total_volume,
+        circulatingSupply: bitcoin.circulating_supply,
+        maxSupply: bitcoin.max_supply,
+        marketCapDominance:
+          typeof marketCapDominance === 'number' && Number.isFinite(marketCapDominance)
+            ? marketCapDominance
+            : null,
+        allTimeHigh: bitcoin.ath,
+        allTimeHighDate: bitcoin.ath_date,
+        networkStats,
         lastUpdated: bitcoin.last_updated,
+        currency,
         prices: prices.map(([timestamp, price]) => ({ timestamp, price })),
         candles: candles.map(([timestamp, open, high, low, close]) => ({
           timestamp,
@@ -98,7 +215,7 @@ export async function GET(request: NextRequest) {
         candleError,
         source: 'CoinGecko',
       },
-      { headers: { 'Cache-Control': 'public, s-maxage=300, stale-while-revalidate=600' } },
+      { headers: { 'Cache-Control': 'public, s-maxage=30, stale-while-revalidate=60' } },
     );
   } catch (error) {
     console.error('DCA market data request failed:', error);

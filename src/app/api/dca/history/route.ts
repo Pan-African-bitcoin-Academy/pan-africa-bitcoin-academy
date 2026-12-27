@@ -20,10 +20,11 @@ function isHistoricalPricePoint(value: unknown): value is HistoricalPricePoint {
   );
 }
 
-export async function GET() {
+export async function GET(request: Request) {
+  const includeAllHistory = new URL(request.url).searchParams.get('all') === '1';
   try {
     const response = await fetch(
-      `${BLOCKCHAIN_API}?timespan=all&format=json&cors=true`,
+      `${BLOCKCHAIN_API}?timespan=all&format=json&cors=true&sampled=${includeAllHistory ? 'false' : 'true'}`,
       {
         next: { revalidate: 3600 },
         headers: { Accept: 'application/json' },
@@ -42,13 +43,17 @@ export async function GET() {
     const prices = Array.isArray(history.values)
       ? history.values
           .filter(isHistoricalPricePoint)
-          .filter((point) => point.x >= HISTORY_START)
+          .filter((point) => includeAllHistory || point.x >= HISTORY_START)
           .map(({ x, y }) => ({ timestamp: x * 1000, price: y }))
       : [];
 
     if (!prices.length) {
       return NextResponse.json(
-        { error: 'The historical price provider returned no Bitcoin data from January 2020 onward.' },
+        {
+          error: includeAllHistory
+            ? 'The historical price provider returned no Bitcoin price observations.'
+            : 'The historical price provider returned no Bitcoin data from January 2020 onward.',
+        },
         { status: 502 },
       );
     }

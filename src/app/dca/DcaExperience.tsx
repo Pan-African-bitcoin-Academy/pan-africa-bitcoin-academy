@@ -18,6 +18,8 @@ import {
   BookOpen,
   Calculator,
   CalendarDays,
+  ChevronLeft,
+  ChevronRight,
   Bell,
   Check,
   CircleAlert,
@@ -39,6 +41,8 @@ import {
   ShieldCheck,
   Trash2,
   Wallet,
+  ZoomIn,
+  ZoomOut,
 } from 'lucide-react';
 import { CryptoAuthModal } from '@/components/dca/CryptoAuthModal';
 import { LinkCryptoKeyModal } from '@/components/dca/LinkCryptoKeyModal';
@@ -117,9 +121,25 @@ export interface DcaPurchase {
 interface MarketData {
   currentPrice: number;
   change24h: number | null;
+  absoluteChange24h: number | null;
   high24h: number | null;
   low24h: number | null;
+  marketCap: number | null;
+  tradingVolume24h: number | null;
+  circulatingSupply: number | null;
+  maxSupply: number | null;
+  marketCapDominance: number | null;
+  allTimeHigh: number | null;
+  allTimeHighDate: string | null;
+  networkStats: {
+    blockHeight: number;
+    blockSubsidy: number;
+    blocksUntilHalving: number;
+    estimatedNextHalving: string;
+    previousHalvingDate: string | null;
+  } | null;
   lastUpdated: string;
+  currency: string;
   prices: PricePoint[];
   candles: MarketCandle[];
   candleError: string | null;
@@ -204,6 +224,29 @@ function formatCurrency(value: number, maximumFractionDigits = 2) {
   }).format(Number.isFinite(value) ? value : 0);
 }
 
+function formatMarketCurrency(
+  value: number | null,
+  currency: string,
+  maximumFractionDigits = 2,
+) {
+  if (value === null || !Number.isFinite(value)) return '—';
+  return new Intl.NumberFormat('en-US', {
+    style: 'currency',
+    currency: currency.toUpperCase(),
+    maximumFractionDigits,
+  }).format(value);
+}
+
+function formatMarketCompact(value: number | null, currency: string) {
+  if (value === null || !Number.isFinite(value)) return '—';
+  return new Intl.NumberFormat('en-US', {
+    style: 'currency',
+    currency: currency.toUpperCase(),
+    notation: 'compact',
+    maximumFractionDigits: 2,
+  }).format(value);
+}
+
 function formatBtc(value: number) {
   return `${Number.isFinite(value) ? value.toFixed(8) : '0.00000000'} BTC`;
 }
@@ -213,6 +256,20 @@ function formatDate(value: string) {
   return new Intl.DateTimeFormat('en', { dateStyle: 'medium', timeZone: 'UTC' }).format(
     new Date(`${value.slice(0, 10)}T00:00:00.000Z`),
   );
+}
+
+function formatMarketTimestamp(value: string) {
+  const date = new Date(value);
+  if (!Number.isFinite(date.getTime())) return '—';
+  return new Intl.DateTimeFormat('en', {
+    month: 'short',
+    day: 'numeric',
+    year: 'numeric',
+    hour: '2-digit',
+    minute: '2-digit',
+    timeZone: 'UTC',
+    timeZoneName: 'short',
+  }).format(date);
 }
 
 function isPricePoint(value: unknown): value is PricePoint {
@@ -227,7 +284,17 @@ function isPricePoint(value: unknown): value is PricePoint {
   );
 }
 
-function CandleChart({ data, currentPrice }: { data: MarketCandle[]; currentPrice: number | null }) {
+function CandleChart({
+  data,
+  currentPrice,
+  currency,
+  customRange,
+}: {
+  data: MarketCandle[];
+  currentPrice: number | null;
+  currency: string;
+  customRange: boolean;
+}) {
   const width = 1000;
   const height = 340;
   const left = 78;
@@ -240,31 +307,23 @@ function CandleChart({ data, currentPrice }: { data: MarketCandle[]; currentPric
   const validCurrentPrice = currentPrice !== null && Number.isFinite(currentPrice) && currentPrice > 0
     ? currentPrice : null;
 
-  // ── Merge the live price into the last candle so it becomes a "live" candle ──
-  // The last candle's close, high, and low are updated to reflect the current price.
-  const liveData: MarketCandle[] = useMemo(() => {
-    if (!validCurrentPrice || data.length === 0) return data;
-    const last = data[data.length - 1];
-    const liveCandle: MarketCandle = {
-      ...last,
-      close: validCurrentPrice,
-      high:  Math.max(last.high, validCurrentPrice),
-      low:   Math.min(last.low,  validCurrentPrice),
-    };
-    return [...data.slice(0, -1), liveCandle];
-  }, [data, validCurrentPrice]);
-
-  const low  = Math.min(...liveData.map((c) => c.low));
-  const high = Math.max(...liveData.map((c) => c.high));
-  const range = high - low || high * 0.02 || 1;
-  const minPrice = low  - range * 0.06;
-  const maxPrice = high + range * 0.06;
+  const [zoomLevel, setZoomLevel] = useState(1);
+  const [panStart, setPanStart] = useState(0);
+  const dragOrigin = useRef<{ clientX: number; start: number } | null>(null);
+  const viewSize = Math.max(2, Math.ceil(data.length / zoomLevel));
+  const maxPanStart = Math.max(0, data.length - viewSize);
+  const safePanStart = Math.min(panStart, maxPanStart);
+  const viewData = data.slice(safePanStart, safePanStart + viewSize);
+  const viewLow = Math.min(...viewData.map((c) => c.low));
+  const viewHigh = Math.max(...viewData.map((c) => c.high));
+  const viewRange = viewHigh - viewLow || viewHigh * 0.02 || 1;
+  const minViewPrice = viewLow - viewRange * 0.06;
+  const maxViewPrice = viewHigh + viewRange * 0.06;
   const yForPrice = (price: number) =>
-    top + ((maxPrice - price) / (maxPrice - minPrice)) * plotHeight;
-
-  const candleStep  = plotWidth / liveData.length;
+    top + ((maxViewPrice - price) / (maxViewPrice - minViewPrice)) * plotHeight;
+  const candleStep  = plotWidth / viewData.length;
   const candleWidth = Math.max(2, Math.min(10, candleStep * 0.64));
-  const tickCount   = Math.min(5, liveData.length);
+  const tickCount   = Math.min(5, viewData.length);
 
   const [hoveredIndex, setHoveredIndex] = useState<number | null>(null);
   const [isFullscreen, setIsFullscreen]  = useState(false);
@@ -285,41 +344,65 @@ function CandleChart({ data, currentPrice }: { data: MarketCandle[]; currentPric
     }
   };
 
-  const resetView = () => setHoveredIndex(null);
+  const resetView = () => {
+    setHoveredIndex(null);
+    setZoomLevel(1);
+    setPanStart(0);
+  };
 
-  const activeIndex    = hoveredIndex === null ? null : Math.min(hoveredIndex, liveData.length - 1);
-  const selectedIndex  = activeIndex ?? liveData.length - 1;
-  const selectedCandle = liveData[selectedIndex];
+  const zoomBy = (factor: number) => {
+    const nextZoom = Math.max(1, Math.min(20, zoomLevel * factor));
+    const nextSize = Math.max(2, Math.ceil(data.length / nextZoom));
+    const center = safePanStart + viewData.length / 2;
+    setZoomLevel(nextZoom);
+    setPanStart(Math.max(0, Math.min(data.length - nextSize, Math.round(center - nextSize / 2))));
+  };
+
+  const panBy = (fraction: number) => {
+    setPanStart(Math.max(0, Math.min(maxPanStart, safePanStart + Math.round(viewSize * fraction))));
+    setHoveredIndex(null);
+  };
+
+  const activeIndex    = hoveredIndex === null ? null : Math.min(hoveredIndex, viewData.length - 1);
+  const selectedCandle = viewData[activeIndex ?? viewData.length - 1];
   const isBullish = selectedCandle.close >= selectedCandle.open;
 
   const selectedDate = new Intl.DateTimeFormat('en', {
-    month: 'short', day: 'numeric', year: 'numeric', timeZone: 'UTC',
+    month: 'short',
+    day: 'numeric',
+    year: 'numeric',
+    hour: '2-digit',
+    minute: '2-digit',
+    timeZone: 'UTC',
+    timeZoneName: 'short',
   }).format(selectedCandle.timestamp);
 
   const axisCurrency = new Intl.NumberFormat('en-US', {
-    style: 'currency', currency: 'USD', notation: 'compact', maximumFractionDigits: 1,
+    style: 'currency', currency: currency.toUpperCase(), notation: 'compact', maximumFractionDigits: 1,
   });
 
-  /* period performance — use liveData so the last close is the live price */
-  const firstOpen    = liveData[0]?.open ?? 0;
-  const lastClose    = liveData[liveData.length - 1]?.close ?? 0;
+  const firstOpen    = customRange ? data[0]?.close ?? 0 : data[0]?.open ?? 0;
+  const lastClose    = data[data.length - 1]?.close ?? 0;
   const periodChange = firstOpen > 0 ? ((lastClose - firstOpen) / firstOpen) * 100 : 0;
   const isPeriodUp   = lastClose >= firstOpen;
 
-  /* last candle — now has validCurrentPrice as its close */
-  const lastCandle  = liveData[liveData.length - 1];
-  const lastCandleX = left + (liveData.length - 0.5) * candleStep;
-  /* price line anchors to the live candle's close (= validCurrentPrice) */
-  const priceY = validCurrentPrice !== null ? yForPrice(validCurrentPrice) : null;
+  const lastCandle  = viewData[viewData.length - 1];
+  const lastCandleX = left + (viewData.length - 0.5) * candleStep;
+  const latestCandleVisible = safePanStart + viewData.length === data.length;
+  const priceY = validCurrentPrice !== null &&
+    validCurrentPrice >= minViewPrice &&
+    validCurrentPrice <= maxViewPrice
+    ? yForPrice(validCurrentPrice)
+    : null;
 
   /* hover crosshair */
   const hoverX      = activeIndex !== null ? left + (activeIndex + 0.5) * candleStep : null;
-  const hoverCloseY = activeIndex !== null ? yForPrice(liveData[activeIndex].close) : null;
+  const hoverCloseY = activeIndex !== null ? yForPrice(viewData[activeIndex].close) : null;
 
   /* floating tooltip: flip to left half when cursor is in right half */
   const tooltipW = 148;
   const tooltipH = 90;
-  const tooltipOnRight = activeIndex !== null && activeIndex < liveData.length / 2;
+  const tooltipOnRight = activeIndex !== null && activeIndex < viewData.length / 2;
   const tooltipX = hoverX !== null
     ? (tooltipOnRight ? hoverX + 14 : hoverX - tooltipW - 14)
     : 0;
@@ -345,28 +428,45 @@ function CandleChart({ data, currentPrice }: { data: MarketCandle[]; currentPric
           </span>
           <span className="text-zinc-400 hidden sm:inline">|</span>
           <span className="text-zinc-500 hidden sm:inline">
-            Start <span className="font-semibold text-zinc-700">{formatCurrency(firstOpen, 0)}</span>
+            Start <span className="font-semibold text-zinc-700">{formatMarketCurrency(firstOpen, currency, 0)}</span>
           </span>
           <span className="text-zinc-500 hidden sm:inline">
-            High <span className="font-semibold text-emerald-600">{formatCurrency(Math.max(...data.map(c => c.high)), 0)}</span>
+            High <span className="font-semibold text-emerald-600">{formatMarketCurrency(Math.max(...data.map(c => c.high)), currency, 0)}</span>
           </span>
           <span className="text-zinc-500 hidden sm:inline">
-            Low <span className="font-semibold text-rose-600">{formatCurrency(Math.min(...data.map(c => c.low)), 0)}</span>
+            Low <span className="font-semibold text-rose-600">{formatMarketCurrency(Math.min(...data.map(c => c.low)), currency, 0)}</span>
+          </span>
+          <span className="text-zinc-500">
+            {new Intl.DateTimeFormat('en', { month: 'short', day: 'numeric', year: 'numeric', timeZone: 'UTC' }).format(data[0].timestamp)}
+            {' – '}
+            {new Intl.DateTimeFormat('en', { month: 'short', day: 'numeric', year: 'numeric', timeZone: 'UTC' }).format(data[data.length - 1].timestamp)}
           </span>
         </div>
 
         {/* Action buttons */}
-        <div className="flex items-center gap-1.5">
+        <div className="flex flex-wrap items-center gap-1.5">
           {/* Reset to latest candle */}
           <button
             type="button"
             onClick={resetView}
-            disabled={hoveredIndex === null}
-            title="Reset to latest candle"
+            disabled={hoveredIndex === null && zoomLevel === 1 && safePanStart === 0}
+            title="Reset zoom, pan, and selected candle"
             className="inline-flex items-center gap-1.5 rounded-lg border border-zinc-200 bg-white px-2.5 py-1.5 text-xs font-semibold text-zinc-600 shadow-xs transition hover:border-zinc-300 hover:bg-zinc-50 hover:text-zinc-900 disabled:cursor-not-allowed disabled:opacity-40"
           >
             <RotateCcw className="h-3.5 w-3.5" aria-hidden="true" />
             <span className="hidden sm:inline">Reset view</span>
+          </button>
+          <button type="button" onClick={() => panBy(-0.75)} disabled={safePanStart === 0} aria-label="Pan chart to earlier candles" className="rounded-lg border border-zinc-200 bg-white p-1.5 text-zinc-600 disabled:opacity-40">
+            <ChevronLeft className="h-4 w-4" aria-hidden="true" />
+          </button>
+          <button type="button" onClick={() => panBy(0.75)} disabled={safePanStart >= maxPanStart} aria-label="Pan chart to later candles" className="rounded-lg border border-zinc-200 bg-white p-1.5 text-zinc-600 disabled:opacity-40">
+            <ChevronRight className="h-4 w-4" aria-hidden="true" />
+          </button>
+          <button type="button" onClick={() => zoomBy(1.5)} disabled={viewSize <= 2} aria-label="Zoom in on chart" className="rounded-lg border border-zinc-200 bg-white p-1.5 text-zinc-600 disabled:opacity-40">
+            <ZoomIn className="h-4 w-4" aria-hidden="true" />
+          </button>
+          <button type="button" onClick={() => zoomBy(1 / 1.5)} disabled={zoomLevel <= 1} aria-label="Zoom out on chart" className="rounded-lg border border-zinc-200 bg-white p-1.5 text-zinc-600 disabled:opacity-40">
+            <ZoomOut className="h-4 w-4" aria-hidden="true" />
           </button>
 
           {/* Fullscreen toggle */}
@@ -389,10 +489,10 @@ function CandleChart({ data, currentPrice }: { data: MarketCandle[]; currentPric
         <div className="grid w-full grid-cols-2 gap-2 sm:grid-cols-5">
           {[
             { label: 'Date',  value: selectedDate,                            className: 'text-zinc-800' },
-            { label: 'Open',  value: formatCurrency(selectedCandle.open,  0), className: 'text-zinc-800' },
-            { label: 'High',  value: formatCurrency(selectedCandle.high,  0), className: 'text-emerald-700' },
-            { label: 'Low',   value: formatCurrency(selectedCandle.low,   0), className: 'text-rose-700' },
-            { label: 'Close', value: formatCurrency(selectedCandle.close, 0), className: isBullish ? 'text-emerald-700' : 'text-rose-700' },
+            { label: 'Open',  value: formatMarketCurrency(selectedCandle.open, currency, 0), className: 'text-zinc-800' },
+            { label: 'High',  value: formatMarketCurrency(selectedCandle.high, currency, 0), className: 'text-emerald-700' },
+            { label: 'Low',   value: formatMarketCurrency(selectedCandle.low, currency, 0), className: 'text-rose-700' },
+            { label: 'Close', value: formatMarketCurrency(selectedCandle.close, currency, 0), className: isBullish ? 'text-emerald-700' : 'text-rose-700' },
           ].map((item, idx) => (
             <div
               key={item.label}
@@ -411,24 +511,44 @@ function CandleChart({ data, currentPrice }: { data: MarketCandle[]; currentPric
           viewBox={`0 0 ${width} ${height}`}
           className={cn('block h-auto w-full min-w-[720px]', isFullscreen && 'max-h-[calc(100vh-220px)]')}
           role="img"
-          aria-label="Bitcoin USD candlestick chart. The orange dashed line marks the live BTC price across the full chart. Hover or use arrow keys to inspect candles."
+          aria-label={`Bitcoin ${currency.toUpperCase()} candlestick chart. The orange dashed line marks the current BTC price when it is within the visible price scale. Hover or use arrow keys to inspect candles.`}
           tabIndex={0}
           onPointerMove={(event) => {
             const bounds = event.currentTarget.getBoundingClientRect();
             if (!bounds.width) return;
+            if (dragOrigin.current) {
+              const distance = event.clientX - dragOrigin.current.clientX;
+              const shift = Math.round((distance / bounds.width) * viewSize);
+              setPanStart(Math.max(0, Math.min(maxPanStart, dragOrigin.current.start - shift)));
+              setHoveredIndex(null);
+              return;
+            }
             const x = ((event.clientX - bounds.left) / bounds.width) * width;
             if (x < left || x >= width - right) { setHoveredIndex(null); return; }
-            setHoveredIndex(Math.min(liveData.length - 1, Math.floor((x - left) / candleStep)));
+            setHoveredIndex(Math.min(viewData.length - 1, Math.floor((x - left) / candleStep)));
+          }}
+          onPointerDown={(event) => {
+            if (zoomLevel <= 1) return;
+            dragOrigin.current = { clientX: event.clientX, start: safePanStart };
+            event.currentTarget.setPointerCapture(event.pointerId);
+          }}
+          onPointerUp={() => { dragOrigin.current = null; }}
+          onWheel={(event) => {
+            event.preventDefault();
+            zoomBy(event.deltaY < 0 ? 1.2 : 1 / 1.2);
           }}
           onKeyDown={(event) => {
             if (event.key !== 'ArrowLeft' && event.key !== 'ArrowRight') return;
             event.preventDefault();
             const dir = event.key === 'ArrowLeft' ? -1 : 1;
             setHoveredIndex((cur) =>
-              Math.max(0, Math.min(liveData.length - 1, (cur ?? liveData.length - 1) + dir)),
+              Math.max(0, Math.min(viewData.length - 1, (cur ?? viewData.length - 1) + dir)),
             );
           }}
-          onPointerLeave={() => setHoveredIndex(null)}
+          onPointerLeave={() => {
+            dragOrigin.current = null;
+            setHoveredIndex(null);
+          }}
         >
           <defs>
             <filter id="candle-tooltip-shadow" x="-10%" y="-10%" width="120%" height="120%">
@@ -438,7 +558,7 @@ function CandleChart({ data, currentPrice }: { data: MarketCandle[]; currentPric
 
           {/* Grid lines */}
           {Array.from({ length: 6 }, (_, i) => {
-            const price = maxPrice - ((maxPrice - minPrice) * i) / 5;
+            const price = maxViewPrice - ((maxViewPrice - minViewPrice) * i) / 5;
             const y = top + (plotHeight * i) / 5;
             return (
               <g key={i}>
@@ -456,7 +576,7 @@ function CandleChart({ data, currentPrice }: { data: MarketCandle[]; currentPric
           )}
 
           {/* Candles */}
-          {liveData.map((candle, index) => {
+          {viewData.map((candle, index) => {
             const x = left + (index + 0.5) * candleStep;
             const openY  = yForPrice(candle.open);
             const closeY = yForPrice(candle.close);
@@ -466,7 +586,7 @@ function CandleChart({ data, currentPrice }: { data: MarketCandle[]; currentPric
             const date = new Intl.DateTimeFormat('en', { month: 'short', day: 'numeric', timeZone: 'UTC' }).format(candle.timestamp);
             return (
               <g key={candle.timestamp}>
-                <title>{`${date} · O ${formatCurrency(candle.open)} · H ${formatCurrency(candle.high)} · L ${formatCurrency(candle.low)} · C ${formatCurrency(candle.close)}`}</title>
+                <title>{`${date} · O ${formatMarketCurrency(candle.open, currency)} · H ${formatMarketCurrency(candle.high, currency)} · L ${formatMarketCurrency(candle.low, currency)} · C ${formatMarketCurrency(candle.close, currency)}`}</title>
                 <line x1={x} x2={x} y1={yForPrice(candle.high)} y2={yForPrice(candle.low)} stroke={color} strokeWidth="1.5" />
                 <rect x={x - candleWidth / 2} y={bodyTop} width={candleWidth} height={bodyHeight} fill={color} rx="1" />
               </g>
@@ -477,18 +597,15 @@ function CandleChart({ data, currentPrice }: { data: MarketCandle[]; currentPric
           {validCurrentPrice !== null && priceY !== null && (
             <g>
               {/* Dashed line from last candle to right price label */}
-              <line x1={lastCandleX} x2={width - right + 1} y1={priceY} y2={priceY} stroke="#f97602" strokeDasharray="5 3" strokeWidth="1.5" />
+              <line x1={left} x2={width - right + 1} y1={priceY} y2={priceY} stroke="#f97602" strokeDasharray="5 3" strokeWidth="1.5" />
               {/* Pulsing dot ON the live candle column */}
-              <circle cx={lastCandleX} cy={priceY} r="8" fill="#f97602" opacity="0.15">
-                <animate attributeName="r"       values="5;10;5"      dur="2.2s" repeatCount="indefinite" />
-                <animate attributeName="opacity" values="0.18;0;0.18" dur="2.2s" repeatCount="indefinite" />
-              </circle>
-              <circle cx={lastCandleX} cy={priceY} r="4" fill="#f97602">
-                <animate attributeName="opacity" values="1;0.4;1" dur="2.2s" repeatCount="indefinite" />
-              </circle>
+              {latestCandleVisible && <>
+                <circle cx={lastCandleX} cy={priceY} r="8" fill="#f97602" opacity="0.15" />
+                <circle cx={lastCandleX} cy={priceY} r="4" fill="#f97602" />
+              </>}
               <rect x={width - right + 4} y={priceY - 11} width={right - 8} height="22" rx="5" fill="#f97602" />
               <text x={width - right / 2 + 2} y={priceY + 4} textAnchor="middle" fill="white" fontSize="11" fontWeight="700">
-                {`BTC ${axisCurrency.format(validCurrentPrice)}`}
+                {axisCurrency.format(validCurrentPrice)}
               </text>
               <line x1={width - right} x2={width - right + 4} y1={priceY} y2={priceY} stroke="#f97602" strokeWidth="1.5" />
             </g>
@@ -504,7 +621,7 @@ function CandleChart({ data, currentPrice }: { data: MarketCandle[]; currentPric
               {/* Left Y-axis close price label */}
               <rect x={0} y={hoverCloseY - 11} width={left - 4} height="22" rx="4" fill="#3f3f46" />
               <text x={(left - 4) / 2} y={hoverCloseY + 4} textAnchor="middle" fill="white" fontSize="11" fontWeight="600">
-                {axisCurrency.format(liveData[activeIndex].close)}
+                {axisCurrency.format(viewData[activeIndex].close)}
               </text>
               {/* Crosshair dot */}
               <circle cx={hoverX} cy={hoverCloseY} r="3.5" fill="white" stroke="#94a3b8" strokeWidth="1.5" />
@@ -512,12 +629,12 @@ function CandleChart({ data, currentPrice }: { data: MarketCandle[]; currentPric
               {/* Bottom X-axis date pill */}
               <rect x={hoverX - 30} y={height - bottom + 3} width="60" height="18" rx="4" fill="#3f3f46" />
               <text x={hoverX} y={height - bottom + 15} textAnchor="middle" fill="white" fontSize="10" fontWeight="600">
-                {new Intl.DateTimeFormat('en', { month: 'short', day: 'numeric', timeZone: 'UTC' }).format(liveData[activeIndex].timestamp)}
+                {new Intl.DateTimeFormat('en', { month: 'short', day: 'numeric', timeZone: 'UTC' }).format(viewData[activeIndex].timestamp)}
               </text>
 
               {/* Floating OHLC tooltip */}
               {(() => {
-                const c   = liveData[activeIndex];
+                const c   = viewData[activeIndex];
                 const chg = c.open > 0 ? ((c.close - c.open) / c.open) * 100 : 0;
                 const up  = c.close >= c.open;
                 return (
@@ -530,10 +647,10 @@ function CandleChart({ data, currentPrice }: { data: MarketCandle[]; currentPric
                     </text>
                     {/* O H L C rows */}
                     {[
-                      { label: 'O', val: formatCurrency(c.open,  0), color: '#52525b' },
-                      { label: 'H', val: formatCurrency(c.high,  0), color: '#16a34a' },
-                      { label: 'L', val: formatCurrency(c.low,   0), color: '#e11d48' },
-                      { label: 'C', val: formatCurrency(c.close, 0), color: up ? '#16a34a' : '#e11d48' },
+                      { label: 'O', val: formatMarketCurrency(c.open, currency, 0), color: '#52525b' },
+                      { label: 'H', val: formatMarketCurrency(c.high, currency, 0), color: '#16a34a' },
+                      { label: 'L', val: formatMarketCurrency(c.low, currency, 0), color: '#e11d48' },
+                      { label: 'C', val: formatMarketCurrency(c.close, currency, 0), color: up ? '#16a34a' : '#e11d48' },
                     ].map((row, ri) => (
                       <g key={row.label}>
                         <text x={tooltipX + 12} y={tooltipY + 44 + ri * 13} fontSize="10" fill="#a1a1aa">{row.label}:</text>
@@ -548,8 +665,8 @@ function CandleChart({ data, currentPrice }: { data: MarketCandle[]; currentPric
 
           {/* X-axis date ticks */}
           {Array.from({ length: tickCount }, (_, index) => {
-            const dataIndex = tickCount === 1 ? 0 : Math.round((index * (liveData.length - 1)) / (tickCount - 1));
-            const candle = liveData[dataIndex];
+            const dataIndex = tickCount === 1 ? 0 : Math.round((index * (viewData.length - 1)) / (tickCount - 1));
+            const candle = viewData[dataIndex];
             const x = left + (dataIndex + 0.5) * candleStep;
             const label = new Intl.DateTimeFormat('en', { month: 'short', day: 'numeric', timeZone: 'UTC' }).format(candle.timestamp);
             return (
@@ -953,10 +1070,15 @@ export default function DcaExperience() {
   const [connectWalletOpen, setConnectWalletOpen] = useState(false);
   const [storageReady, setStorageReady] = useState(false);
   const [market, setMarket] = useState<MarketData | null>(null);
+  const [marketDisplay, setMarketDisplay] = useState<MarketData | null>(null);
+  const [marketCurrency, setMarketCurrency] = useState('usd');
   const [marketError, setMarketError] = useState('');
   const [marketLoading, setMarketLoading] = useState(true);
+  const marketRequestId = useRef(0);
+  const marketRequestController = useRef<AbortController | null>(null);
   const [historicalPrices, setHistoricalPrices] = useState<PricePoint[]>([]);
   const [historicalPriceSource, setHistoricalPriceSource] = useState('');
+  const [historicalPriceCoverage, setHistoricalPriceCoverage] = useState<'since2020' | 'all'>('since2020');
   const [historicalPriceError, setHistoricalPriceError] = useState('');
   const [historicalPriceLoading, setHistoricalPriceLoading] = useState(false);
   const [signInModalOpen, setSignInModalOpen] = useState(false);
@@ -1049,6 +1171,8 @@ export default function DcaExperience() {
     }
   };
   const [marketDays, setMarketDays] = useState('180');
+  const [customMarketStart, setCustomMarketStart] = useState(dateOffset(-30));
+  const [customMarketEnd, setCustomMarketEnd] = useState(todayInputValue());
   const [valuationMode, setValuationMode] = useState<'historical' | 'endPrice'>('historical');
 
   useEffect(() => {
@@ -1084,11 +1208,20 @@ export default function DcaExperience() {
     }
   }, [plans, purchases, storageReady, authLoading, isAuthenticated]);
 
-  const loadMarket = useCallback(async (days: string) => {
-    setMarketLoading(true);
+  const loadMarket = useCallback(async (days: string, currency = 'usd', background = false) => {
+    if (background && marketRequestController.current) return;
+    marketRequestController.current?.abort();
+    const requestId = ++marketRequestId.current;
+    const controller = new AbortController();
+    marketRequestController.current = controller;
+    if (!background) setMarketLoading(true);
     setMarketError('');
     try {
-      const response = await fetch(`/api/dca/market?days=${days}`);
+      const requestDays = days === 'custom' || days === 'max' ? '365' : days;
+      const response = await fetch(
+        `/api/dca/market?days=${encodeURIComponent(requestDays)}&currency=${encodeURIComponent(currency)}`,
+        { signal: controller.signal },
+      );
       const data: unknown = await response.json();
       if (!response.ok || !data || typeof data !== 'object') {
         const message = data && typeof data === 'object' && 'error' in data && typeof data.error === 'string'
@@ -1104,19 +1237,27 @@ export default function DcaExperience() {
       ) {
         throw new Error('The market data provider returned incomplete information.');
       }
-      setMarket(result);
+      if (requestId === marketRequestId.current) {
+        if (currency === marketCurrency) setMarketDisplay(result);
+        if (currency === 'usd') setMarket(result);
+      }
     } catch (error) {
-      setMarketError(error instanceof Error ? error.message : 'Unable to load Bitcoin market data.');
+      if (requestId === marketRequestId.current && !controller.signal.aborted) {
+        setMarketError(error instanceof Error ? error.message : 'Unable to load Bitcoin market data.');
+      }
     } finally {
-      setMarketLoading(false);
+      if (requestId === marketRequestId.current) {
+        marketRequestController.current = null;
+        setMarketLoading(false);
+      }
     }
-  }, []);
+  }, [marketCurrency]);
 
-  const loadHistoricalPrices = useCallback(async () => {
+  const loadHistoricalPrices = useCallback(async (includeAllHistory = false) => {
     setHistoricalPriceLoading(true);
     setHistoricalPriceError('');
     try {
-      const response = await fetch('/api/dca/history');
+      const response = await fetch(`/api/dca/history${includeAllHistory ? '?all=1' : ''}`);
       const data: unknown = await response.json();
       if (!response.ok || !data || typeof data !== 'object') {
         const message =
@@ -1137,6 +1278,7 @@ export default function DcaExperience() {
       }
       setHistoricalPrices(result.prices);
       setHistoricalPriceSource(result.source);
+      setHistoricalPriceCoverage(includeAllHistory ? 'all' : 'since2020');
     } catch (error) {
       setHistoricalPriceError(
         error instanceof Error ? error.message : 'Unable to load historical Bitcoin prices.',
@@ -1147,8 +1289,18 @@ export default function DcaExperience() {
   }, []);
 
   useEffect(() => {
-    void loadMarket(marketDays);
-  }, [loadMarket, marketDays]);
+    void loadMarket(marketDays, marketCurrency);
+  }, [loadMarket, marketCurrency, marketDays]);
+
+  useEffect(() => {
+    if (section !== 'market') return;
+    const refresh = window.setInterval(() => {
+      void loadMarket(marketDays, marketCurrency, true);
+    }, 30_000);
+    return () => window.clearInterval(refresh);
+  }, [loadMarket, marketCurrency, marketDays, section]);
+
+  useEffect(() => () => marketRequestController.current?.abort(), []);
 
   // Client-side alert trigger: runs once per page-load session when the user is
   // authenticated. Calls the alert-check endpoint so alerts fire in real time
@@ -1209,7 +1361,24 @@ export default function DcaExperience() {
     if (section === 'simulator' && !historicalPrices.length && !historicalPriceError) {
       void loadHistoricalPrices();
     }
-  }, [historicalPriceError, historicalPrices.length, loadHistoricalPrices, section]);
+    if (
+      section === 'market' &&
+      marketDays === 'max' &&
+      historicalPriceCoverage !== 'all' &&
+      !historicalPriceLoading &&
+      !historicalPriceError
+    ) {
+      void loadHistoricalPrices(true);
+    }
+  }, [
+    historicalPriceCoverage,
+    historicalPriceError,
+    historicalPriceLoading,
+    historicalPrices.length,
+    loadHistoricalPrices,
+    marketDays,
+    section,
+  ]);
 
   useEffect(() => {
     if (authLoading || !storageReady) return;
@@ -1664,11 +1833,26 @@ export default function DcaExperience() {
     URL.revokeObjectURL(url);
   };
 
+  const displayMarket = marketCurrency === 'usd'
+    ? market
+    : marketDisplay?.currency === marketCurrency
+      ? marketDisplay
+      : null;
   const marketCandles = useMemo(() => {
-    if (!market || marketDays === 'max') return [];
+    if (!displayMarket) return [];
+    if (marketDays === 'custom') {
+      const start = Date.parse(`${customMarketStart}T00:00:00.000Z`);
+      const end = Date.parse(`${customMarketEnd}T23:59:59.999Z`);
+      if (!Number.isFinite(start) || !Number.isFinite(end) || start >= end) return [];
+      return displayMarket.candles.filter(
+        (candle) => candle.timestamp >= start && candle.timestamp <= end,
+      );
+    }
     const start = Date.now() - Number(marketDays) * 24 * 60 * 60 * 1000;
-    return market.candles.filter((candle) => candle.timestamp >= start);
-  }, [market, marketDays]);
+    return marketDays === 'max'
+      ? displayMarket.candles
+      : displayMarket.candles.filter((candle) => candle.timestamp >= start);
+  }, [customMarketEnd, customMarketStart, displayMarket, marketDays]);
 
   // --- Wallet callbacks (additive — DCA records unaffected) ---
   const handleWalletConnected = useCallback((
@@ -3054,114 +3238,265 @@ export default function DcaExperience() {
               <p className="text-xs font-bold uppercase tracking-[0.16em] text-[#f97602]">{t.market.badge}</p>
               <h2 className="mt-2 text-2xl font-bold text-zinc-900">{t.market.heading}</h2>
             </div>
-            <div
-              className="flex flex-wrap items-center gap-1 rounded-xl border border-zinc-200 bg-white p-1"
-              role="group"
-              aria-label={t.market.range_label}
-            >
-              {[
-                { value: '7', label: '7D' },
-                { value: '30', label: '30D' },
-                { value: '90', label: '90D' },
-                { value: '180', label: '6M' },
-                { value: '365', label: '1Y' },
-                { value: 'max', label: 'ALL' },
-              ].map((range) => (
-                <button
-                  key={range.value}
-                  type="button"
-                  aria-pressed={marketDays === range.value}
-                  onClick={() => setMarketDays(range.value)}
-                  className={`rounded-lg px-3 py-1.5 text-xs font-semibold transition ${
-                    marketDays === range.value
-                      ? 'bg-[#f97602] text-white shadow-sm'
-                      : 'text-zinc-500 hover:bg-zinc-100 hover:text-zinc-900'
-                  }`}
+            <div className="flex flex-wrap items-center gap-3">
+              <label className="flex items-center gap-2 text-xs font-medium text-zinc-600">
+                <span>{t.market.currency_label}</span>
+                <select
+                  aria-label={t.market.currency_label}
+                  value={marketCurrency}
+                  onChange={(event) => setMarketCurrency(event.target.value)}
+                  className="min-h-10 rounded-xl border border-zinc-200 bg-white px-3 text-sm text-zinc-800"
                 >
-                  {range.label}
-                </button>
-              ))}
+                  {[
+                    ['usd', 'USD'],
+                    ['eur', 'EUR'],
+                    ['gbp', 'GBP'],
+                  ].map(([value, label]) => <option key={value} value={value}>{label}</option>)}
+                </select>
+              </label>
+              <div
+                className="flex flex-wrap items-center gap-1 rounded-xl border border-zinc-200 bg-white p-1"
+                role="group"
+                aria-label={t.market.range_label}
+              >
+                {[
+                  { value: '1', label: '1D' },
+                  { value: '7', label: '7D' },
+                  { value: '30', label: '1M' },
+                  { value: '90', label: '3M' },
+                  { value: '180', label: '6M' },
+                  { value: '365', label: '1Y' },
+                  { value: 'max', label: 'ALL' },
+                  { value: 'custom', label: t.market.custom_range },
+                ].map((range) => (
+                  <button
+                    key={range.value}
+                    type="button"
+                    aria-pressed={marketDays === range.value}
+                    onClick={() => setMarketDays(range.value)}
+                    className={`rounded-lg px-2.5 py-1.5 text-xs font-semibold transition sm:px-3 ${
+                      marketDays === range.value
+                        ? 'bg-[#f97602] text-white shadow-sm'
+                        : 'text-zinc-500 hover:bg-zinc-100 hover:text-zinc-900'
+                    }`}
+                  >
+                    {range.label}
+                  </button>
+                ))}
+              </div>
             </div>
           </div>
-          {marketError && <MarketError message={marketError} onRetry={() => void loadMarket(marketDays)} />}
+          {marketDays === 'custom' && (
+            <div className="flex flex-wrap items-end gap-3 rounded-xl border border-zinc-200 bg-white p-3">
+              <label className="grid gap-1 text-xs font-medium text-zinc-600">
+                {t.market.custom_from}
+                <input
+                  type="date"
+                  value={customMarketStart}
+                  min={dateOffset(-365)}
+                  max={customMarketEnd}
+                  onChange={(event) => setCustomMarketStart(event.target.value)}
+                  className="min-h-10 rounded-lg border border-zinc-200 bg-white px-3 text-sm text-zinc-800"
+                />
+              </label>
+              <label className="grid gap-1 text-xs font-medium text-zinc-600">
+                {t.market.custom_to}
+                <input
+                  type="date"
+                  value={customMarketEnd}
+                  min={customMarketStart}
+                  max={todayInputValue()}
+                  onChange={(event) => setCustomMarketEnd(event.target.value)}
+                  className="min-h-10 rounded-lg border border-zinc-200 bg-white px-3 text-sm text-zinc-800"
+                />
+              </label>
+              <p className="max-w-xl text-xs text-zinc-500">{t.market.custom_range_note}</p>
+            </div>
+          )}
+          {marketError && <MarketError message={marketError} onRetry={() => void loadMarket(marketDays, marketCurrency)} />}
           <div className="grid gap-3 sm:grid-cols-2 xl:grid-cols-4">
             <MetricPanel
               label={t.market.metric_current_price}
-              value={market ? formatCurrency(market.currentPrice) : marketLoading ? 'Loading…' : 'Unavailable'}
-              valueClassName={market ? ((market.change24h ?? 0) >= 0 ? 'text-emerald-600' : 'text-rose-600') : 'text-zinc-900'}
+              value={displayMarket ? formatMarketCurrency(displayMarket.currentPrice, marketCurrency) : marketLoading ? 'Loading…' : 'Unavailable'}
+              detail={displayMarket ? `${displayMarket.source} · ${t.market.updated_at} ${formatMarketTimestamp(displayMarket.lastUpdated)}` : undefined}
             />
             <MetricPanel
               label={t.market.metric_24h_change}
-              value={market?.change24h == null ? '—' : `${market.change24h >= 0 ? '+' : ''}${market.change24h.toFixed(2)}%`}
-              detail={t.market.metric_24h_change_detail}
-              valueClassName={market?.change24h == null ? 'text-zinc-900' : market.change24h >= 0 ? 'text-emerald-600' : 'text-rose-600'}
+              value={displayMarket?.change24h == null ? '—' : `${displayMarket.change24h > 0 ? '+' : ''}${displayMarket.change24h.toFixed(2)}%`}
+              detail={displayMarket?.absoluteChange24h == null ? t.market.metric_24h_change_detail : `${displayMarket.absoluteChange24h > 0 ? '+' : ''}${formatMarketCurrency(displayMarket.absoluteChange24h, marketCurrency)}`}
+              valueClassName={displayMarket?.change24h == null || displayMarket.change24h === 0 ? 'text-zinc-900' : displayMarket.change24h > 0 ? 'text-emerald-600' : 'text-rose-600'}
             />
-            <MetricPanel label={t.market.metric_24h_high} value={market?.high24h == null ? '—' : formatCurrency(market.high24h)} valueClassName="text-emerald-600" />
-            <MetricPanel label={t.market.metric_24h_low} value={market?.low24h == null ? '—' : formatCurrency(market.low24h)} valueClassName="text-rose-600" />
+            <MetricPanel label={t.market.metric_24h_high} value={formatMarketCurrency(displayMarket?.high24h ?? null, marketCurrency)} valueClassName="text-emerald-600" />
+            <MetricPanel label={t.market.metric_24h_low} value={formatMarketCurrency(displayMarket?.low24h ?? null, marketCurrency)} valueClassName="text-rose-600" />
           </div>
+          <p className="text-xs text-zinc-500">
+            {t.market.data_source.replace('{source}', displayMarket?.source ?? 'CoinGecko')}
+            {' · '}{t.market.delayed_status}
+            {' · '}{t.market.currency_note}
+          </p>
           <Panel>
             <div className="mb-4 flex flex-wrap items-start justify-between gap-2">
               <div>
                 <h3 className="font-semibold text-zinc-900">{t.market.chart_title}</h3>
                 <p className="mt-1 text-xs text-zinc-500">
-                  {marketDays === 'max' ? t.market.chart_resolution : t.market.chart_subtitle}
+                  {marketDays === 'max'
+                    ? t.market.chart_resolution
+                    : `${t.market.chart_subtitle.replace('{currency}', marketCurrency.toUpperCase())} · ${
+                        marketDays === 'custom'
+                          ? t.market.custom_range_resolution
+                          : marketDays === '1'
+                          ? t.market.chart_interval_30m
+                          : marketDays === '7' || marketDays === '30'
+                            ? t.market.chart_interval_4h
+                            : t.market.chart_interval_4d
+                      }`}
                 </p>
+                <p className="mt-1 text-xs text-zinc-500">{t.market.period_summary_note}</p>
               </div>
-              {market && <p className="text-xs text-zinc-400">{t.market.chart_updated} {new Date(market.lastUpdated).toLocaleString()}</p>}
+              {displayMarket && <p className="text-xs text-zinc-400">{t.market.chart_updated} {formatMarketTimestamp(displayMarket.lastUpdated)}</p>}
             </div>
-            {marketLoading ? <LoadingPanel text={t.market.chart_loading} /> : marketDays === 'max' && market?.prices.length ? (
-              <div className="h-80 w-full min-w-0 sm:h-96">
-                <ResponsiveContainer width="100%" height="100%">
-                  <LineChart data={market.prices} margin={{ top: 8, right: 16, left: 4, bottom: 0 }}>
-                    <CartesianGrid strokeDasharray="3 3" vertical={false} />
-                    <XAxis
-                      dataKey="timestamp"
-                      type="number"
-                      scale="time"
-                      domain={['dataMin', 'dataMax']}
-                      minTickGap={32}
-                      tickFormatter={(value: number) => formatChartDate(new Date(value).toISOString())}
-                      tick={{ fontSize: 11, fill: '#71717a' }}
-                    />
-                    <YAxis
-                      width={64}
-                      tickFormatter={formatYAxisCurrency}
-                      tick={{ fontSize: 11, fill: '#71717a' }}
-                      domain={['auto', 'auto']}
-                    />
-                    <Tooltip
-                      labelFormatter={(value) =>
-                        new Intl.DateTimeFormat('en', {
-                          dateStyle: 'medium',
-                          timeZone: 'UTC',
-                        }).format(new Date(Number(value)))
-                      }
-                      formatter={(value) => [formatCurrency(Number(value)), 'BTC/USD']}
-                    />
-                    <Line
-                      type="linear"
-                      dataKey="price"
-                      stroke="#f97602"
-                      strokeWidth={1.5}
-                      dot={false}
-                      activeDot={{ r: 4 }}
-                      isAnimationActive={false}
-                    />
-                  </LineChart>
-                </ResponsiveContainer>
-              </div>
-            ) : marketCandles.length ? (
+            {marketLoading ? <LoadingPanel text={t.market.chart_loading} /> : marketCandles.length ? (
               <div className="w-full min-w-0">
                 <CandleChart
-                  key={marketDays}
+                  key={`${marketDays}-${marketCurrency}`}
                   data={marketCandles}
-                  currentPrice={market?.currentPrice ?? null}
+                  currentPrice={displayMarket?.currentPrice ?? null}
+                  currency={marketCurrency}
+                  customRange={marketDays === 'custom'}
                 />
               </div>
             ) : <p className="py-12 text-center text-sm text-zinc-500">
-              {marketDays === 'max' ? t.market.chart_no_data : market?.candleError ?? t.market.chart_no_data}
+              {displayMarket?.candleError ?? t.market.chart_no_data}
             </p>}
           </Panel>
+          {marketDays === 'max' && (
+            <Panel>
+              <div className="mb-4">
+                <h3 className="font-semibold text-zinc-900">{t.market.daily_history_title}</h3>
+                <p className="mt-1 text-xs text-zinc-500">
+                  {t.market.daily_history_subtitle
+                    .replace(
+                      '{from}',
+                      historicalPrices[0]
+                        ? formatDate(new Date(historicalPrices[0].timestamp).toISOString())
+                        : '—',
+                    )
+                    .replace(
+                      '{to}',
+                      historicalPrices.length
+                        ? formatDate(new Date(historicalPrices[historicalPrices.length - 1].timestamp).toISOString())
+                        : '—',
+                    )
+                    .replace('{source}', historicalPriceSource || 'Blockchain.com')}
+                </p>
+                <p className="mt-1 text-xs text-zinc-500">{t.market.daily_history_note}</p>
+              </div>
+              {historicalPriceError ? (
+                <MarketError
+                  message={historicalPriceError}
+                  onRetry={() => void loadHistoricalPrices(true)}
+                />
+              ) : historicalPriceLoading ? (
+                <LoadingPanel text={t.market.chart_loading} />
+              ) : historicalPrices.length ? (
+                <div className="h-80 w-full min-w-0 sm:h-96">
+                  <ResponsiveContainer width="100%" height="100%">
+                    <LineChart data={historicalPrices} margin={{ top: 8, right: 16, left: 4, bottom: 0 }}>
+                      <CartesianGrid strokeDasharray="3 3" vertical={false} />
+                      <XAxis
+                        dataKey="timestamp"
+                        type="number"
+                        scale="time"
+                        domain={['dataMin', 'dataMax']}
+                        minTickGap={32}
+                        tickFormatter={(value: number) => formatChartDate(new Date(value).toISOString())}
+                        tick={{ fontSize: 11, fill: '#71717a' }}
+                      />
+                      <YAxis
+                        width={64}
+                        tickFormatter={formatYAxisCurrency}
+                        tick={{ fontSize: 11, fill: '#71717a' }}
+                        domain={['auto', 'auto']}
+                      />
+                      <Tooltip
+                        labelFormatter={(value) =>
+                          new Intl.DateTimeFormat('en', {
+                            dateStyle: 'medium',
+                            timeZone: 'UTC',
+                          }).format(new Date(Number(value)))
+                        }
+                        formatter={(value) => [formatMarketCurrency(Number(value), 'usd'), 'BTC/USD']}
+                      />
+                      <Line
+                        type="linear"
+                        dataKey="price"
+                        stroke="#f97602"
+                        strokeWidth={1.5}
+                        dot={false}
+                        activeDot={{ r: 4 }}
+                        isAnimationActive={false}
+                      />
+                    </LineChart>
+                  </ResponsiveContainer>
+                </div>
+              ) : <p className="py-12 text-center text-sm text-zinc-500">{t.market.chart_no_data}</p>}
+            </Panel>
+          )}
+          <section aria-labelledby="market-overview-heading" className="space-y-3">
+            <div>
+              <h3 id="market-overview-heading" className="text-lg font-bold text-zinc-900">{t.market.overview_title}</h3>
+              <p className="text-xs text-zinc-500">{t.market.overview_subtitle}</p>
+            </div>
+            <div className="grid gap-3 sm:grid-cols-2 xl:grid-cols-4">
+              <MetricPanel label={t.market.stat_market_cap} value={formatMarketCompact(displayMarket?.marketCap ?? null, marketCurrency)} />
+              <MetricPanel label={t.market.stat_volume} value={formatMarketCompact(displayMarket?.tradingVolume24h ?? null, marketCurrency)} />
+              <MetricPanel
+                label={t.market.stat_circulating_supply}
+                value={displayMarket?.circulatingSupply == null ? '—' : `${displayMarket.circulatingSupply.toLocaleString('en-US', { maximumFractionDigits: 0 })} BTC`}
+              />
+              <MetricPanel
+                label={t.market.stat_max_supply}
+                value={displayMarket?.maxSupply == null ? '—' : `${displayMarket.maxSupply.toLocaleString('en-US', { maximumFractionDigits: 0 })} BTC`}
+                detail={displayMarket?.maxSupply && displayMarket.circulatingSupply != null
+                  ? t.market.stat_supply_issued.replace('{percent}', `${((displayMarket.circulatingSupply / displayMarket.maxSupply) * 100).toFixed(2)}%`)
+                  : undefined}
+              />
+              <MetricPanel
+                label={t.market.stat_dominance}
+                value={displayMarket?.marketCapDominance == null ? '—' : `${displayMarket.marketCapDominance.toFixed(2)}%`}
+              />
+              <MetricPanel
+                label={t.market.stat_ath}
+                value={formatMarketCurrency(displayMarket?.allTimeHigh ?? null, marketCurrency)}
+                detail={displayMarket?.allTimeHighDate ? formatDate(displayMarket.allTimeHighDate) : undefined}
+              />
+              <MetricPanel
+                label={t.market.stat_from_ath}
+                value={displayMarket?.allTimeHigh && displayMarket.currentPrice
+                  ? `${(((displayMarket.currentPrice - displayMarket.allTimeHigh) / displayMarket.allTimeHigh) * 100).toFixed(2)}%`
+                  : '—'}
+              />
+            </div>
+            <Panel>
+              <h4 className="font-semibold text-zinc-900">{t.market.halving_title}</h4>
+              <div className="mt-3 grid gap-3 sm:grid-cols-2 xl:grid-cols-4">
+                <Metric label={t.market.halving_previous} value={displayMarket?.networkStats?.previousHalvingDate ? formatDate(displayMarket.networkStats.previousHalvingDate) : '—'} />
+                <Metric label={t.market.halving_subsidy} value={displayMarket?.networkStats ? `${displayMarket.networkStats.blockSubsidy} BTC` : '—'} />
+                <Metric
+                  label={t.market.halving_next}
+                  value={displayMarket?.networkStats ? formatDate(displayMarket.networkStats.estimatedNextHalving) : '—'}
+                />
+                <Metric
+                  label={t.market.halving_blocks}
+                  value={displayMarket?.networkStats?.blocksUntilHalving.toLocaleString('en-US') ?? '—'}
+                />
+              </div>
+              <p className="mt-3 text-xs text-zinc-500">
+                {t.market.halving_estimate_note}
+                {displayMarket?.networkStats ? ` · ${t.market.halving_block_height} ${displayMarket.networkStats.blockHeight.toLocaleString('en-US')}` : ''}
+              </p>
+            </Panel>
+          </section>
         </div>
       )}
 
