@@ -1665,7 +1665,7 @@ export default function DcaExperience() {
   };
 
   const marketCandles = useMemo(() => {
-    if (!market) return [];
+    if (!market || marketDays === 'max') return [];
     const start = Date.now() - Number(marketDays) * 24 * 60 * 60 * 1000;
     return market.candles.filter((candle) => candle.timestamp >= start);
   }, [market, marketDays]);
@@ -3065,6 +3065,7 @@ export default function DcaExperience() {
                 { value: '90', label: '90D' },
                 { value: '180', label: '6M' },
                 { value: '365', label: '1Y' },
+                { value: 'max', label: 'ALL' },
               ].map((range) => (
                 <button
                   key={range.value}
@@ -3102,10 +3103,54 @@ export default function DcaExperience() {
             <div className="mb-4 flex flex-wrap items-start justify-between gap-2">
               <div>
                 <h3 className="font-semibold text-zinc-900">{t.market.chart_title}</h3>
+                <p className="mt-1 text-xs text-zinc-500">
+                  {marketDays === 'max' ? t.market.chart_resolution : t.market.chart_subtitle}
+                </p>
               </div>
               {market && <p className="text-xs text-zinc-400">{t.market.chart_updated} {new Date(market.lastUpdated).toLocaleString()}</p>}
             </div>
-            {marketLoading ? <LoadingPanel text={t.market.chart_loading} /> : marketCandles.length ? (
+            {marketLoading ? <LoadingPanel text={t.market.chart_loading} /> : marketDays === 'max' && market?.prices.length ? (
+              <div className="h-80 w-full min-w-0 sm:h-96">
+                <ResponsiveContainer width="100%" height="100%">
+                  <LineChart data={market.prices} margin={{ top: 8, right: 16, left: 4, bottom: 0 }}>
+                    <CartesianGrid strokeDasharray="3 3" vertical={false} />
+                    <XAxis
+                      dataKey="timestamp"
+                      type="number"
+                      scale="time"
+                      domain={['dataMin', 'dataMax']}
+                      minTickGap={32}
+                      tickFormatter={(value: number) => formatChartDate(new Date(value).toISOString())}
+                      tick={{ fontSize: 11, fill: '#71717a' }}
+                    />
+                    <YAxis
+                      width={64}
+                      tickFormatter={formatYAxisCurrency}
+                      tick={{ fontSize: 11, fill: '#71717a' }}
+                      domain={['auto', 'auto']}
+                    />
+                    <Tooltip
+                      labelFormatter={(value) =>
+                        new Intl.DateTimeFormat('en', {
+                          dateStyle: 'medium',
+                          timeZone: 'UTC',
+                        }).format(new Date(Number(value)))
+                      }
+                      formatter={(value) => [formatCurrency(Number(value)), 'BTC/USD']}
+                    />
+                    <Line
+                      type="linear"
+                      dataKey="price"
+                      stroke="#f97602"
+                      strokeWidth={1.5}
+                      dot={false}
+                      activeDot={{ r: 4 }}
+                      isAnimationActive={false}
+                    />
+                  </LineChart>
+                </ResponsiveContainer>
+              </div>
+            ) : marketCandles.length ? (
               <div className="w-full min-w-0">
                 <CandleChart
                   key={marketDays}
@@ -3113,7 +3158,9 @@ export default function DcaExperience() {
                   currentPrice={market?.currentPrice ?? null}
                 />
               </div>
-            ) : <p className="py-12 text-center text-sm text-zinc-500">{market?.candleError ?? t.market.chart_no_data}</p>}
+            ) : <p className="py-12 text-center text-sm text-zinc-500">
+              {marketDays === 'max' ? t.market.chart_no_data : market?.candleError ?? t.market.chart_no_data}
+            </p>}
           </Panel>
         </div>
       )}

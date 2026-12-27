@@ -39,9 +39,11 @@ export async function GET(request: NextRequest) {
       fetch(`${COINGECKO_API}/coins/bitcoin/market_chart?vs_currency=usd&days=${days}`, {
         next: { revalidate: 3600 },
       }),
-      fetch(`${COINGECKO_API}/coins/bitcoin/ohlc?vs_currency=usd&days=${days}`, {
-        next: { revalidate: 3600 },
-      }),
+      days === 'max'
+        ? Promise.resolve(null)
+        : fetch(`${COINGECKO_API}/coins/bitcoin/ohlc?vs_currency=usd&days=${days}`, {
+            next: { revalidate: 3600 },
+          }),
     ]);
 
     if (!marketResponse.ok || !historyResponse.ok) {
@@ -59,7 +61,7 @@ export async function GET(request: NextRequest) {
       last_updated: string;
     }>;
     const history = (await historyResponse.json()) as { prices?: unknown };
-    const ohlc = ohlcResponse.ok ? ((await ohlcResponse.json()) as unknown) : [];
+    const ohlc = ohlcResponse?.ok ? ((await ohlcResponse.json()) as unknown) : [];
     const bitcoin = market[0];
     const prices = Array.isArray(history.prices) ? history.prices.filter(isPriceTuple) : [];
     const candles = Array.isArray(ohlc) ? ohlc.filter(isOhlcTuple) : [];

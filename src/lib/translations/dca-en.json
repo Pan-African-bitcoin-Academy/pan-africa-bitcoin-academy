@@ -277,7 +277,7 @@
     "metric_24h_low": "24-hour low",
     "chart_title": "Bitcoin historical price",
     "chart_subtitle": "USD · OHLC candlesticks",
-    "chart_resolution": "4-hour candles up to 30 days; 4-day candles for longer ranges.",
+    "chart_resolution": "Daily BTC/USD price points across the provider’s available history.",
     "chart_updated": "Updated",
     "chart_loading": "Loading market prices…",
     "chart_no_data": "No market chart data is available right now.",

@@ -277,7 +277,7 @@
     "metric_24h_low": "ናይ 24 ሰዓት ዝተሓተ",
     "chart_title": "ታሪኻዊ ዋጋ ቢትኮይን",
     "chart_subtitle": "USD · OHLC ካንድል",
-    "chart_resolution": "ክሳብ 30 መዓልቲ ናይ 4-ሰዓት ካንድል፤ ንዝነውሐ ግዜ ድማ ናይ 4-መዓልቲ ካንድልም።",
+    "chart_resolution": "ኩሉ ዝርከብ ታሪኻዊ ዋጋ ብዕለታዊ ዝርዝር።",
     "chart_updated": "ዝተሓደሰሉ",
     "chart_loading": "ዋጋታት ዕዳጋ ይጽዕን ኣሎ…",
     "chart_no_data": "ኣብዚ እዋን ዝርከብ መረዳእታ ሰሌዳ ዕዳጋ የለን።",
