@@ -323,6 +323,7 @@
     "chart_subsidy_title": "Block subsidy by halving era",
     "supply_circulating": "Circulating",
     "supply_remaining": "Not yet issued",
+    "supply_issued_short": "issued",
     "stat_market_cap": "Market capitalization",
     "stat_volume": "24-hour trading volume",
     "stat_circulating_supply": "Circulating supply",
