@@ -3464,29 +3464,10 @@ export default function DcaExperience() {
             <MetricPanel label={t.market.metric_24h_high} value={formatMarketCurrency(displayMarket?.high24h ?? null, marketCurrency)} valueClassName="text-emerald-600" />
             <MetricPanel label={t.market.metric_24h_low} value={formatMarketCurrency(displayMarket?.low24h ?? null, marketCurrency)} valueClassName="text-rose-600" />
           </div>
-          <p className="text-xs text-zinc-500">
-            {t.market.data_source.replace('{source}', displayMarket?.source ?? 'CoinGecko')}
-            {' · '}{t.market.delayed_status}
-            {' · '}{t.market.currency_note}
-          </p>
           <Panel>
             <div className="mb-4 flex flex-wrap items-start justify-between gap-2">
               <div>
                 <h3 className="font-semibold text-zinc-900">{t.market.chart_title}</h3>
-                <p className="mt-1 text-xs text-zinc-500">
-                  {marketDays === 'max'
-                    ? t.market.chart_resolution
-                    : `${t.market.chart_subtitle.replace('{currency}', marketCurrency.toUpperCase())} · ${
-                        marketDays === 'custom'
-                          ? t.market.custom_range_resolution
-                          : marketDays === '1'
-                          ? t.market.chart_interval_30m
-                          : marketDays === '7' || marketDays === '30'
-                            ? t.market.chart_interval_4h
-                            : t.market.chart_interval_4d
-                      }`}
-                </p>
-                <p className="mt-1 text-xs text-zinc-500">{t.market.period_summary_note}</p>
               </div>
               {displayMarket && <p className="text-xs text-zinc-400">{t.market.chart_updated} {formatMarketTimestamp(displayMarket.lastUpdated)}</p>}
             </div>
@@ -3623,14 +3604,13 @@ export default function DcaExperience() {
           <section aria-labelledby="market-overview-heading" className="space-y-3">
             <div>
               <h3 id="market-overview-heading" className="text-lg font-bold text-zinc-900">{t.market.overview_title}</h3>
-              <p className="text-xs text-zinc-500">{t.market.overview_subtitle}</p>
             </div>
             <div className="grid gap-3 sm:grid-cols-2 xl:grid-cols-4">
               <MetricPanel label={t.market.stat_market_cap} value={formatMarketCompact(displayMarket?.marketCap ?? null, marketCurrency)} />
               <MetricPanel label={t.market.stat_volume} value={formatMarketCompact(displayMarket?.tradingVolume24h ?? null, marketCurrency)} />
               <MetricPanel
                 label={t.market.stat_circulating_supply}
-                value={displayMarket?.circulatingSupply == null ? '—' : `${displayMarket.circulatingSupply.toLocaleString('en-US', { maximumFractionDigits: 0 })} BTC`}
+                value={displayMarket?.circulatingSupply == null ? '—' : `${displayMarket.circulatingSupply.toLocaleString('en-US', { maximumFractionDigits: 3 })} BTC`}
               />
               <MetricPanel
                 label={t.market.stat_max_supply}
@@ -3655,7 +3635,6 @@ export default function DcaExperience() {
                   : '—'}
               />
             </div>
-            <p className="text-xs text-zinc-500">{t.market.overview_charts_note}</p>
             <div className="grid gap-4 xl:grid-cols-2">
               <Panel>
                 <h4 className="font-semibold text-zinc-900">{t.market.chart_market_cap_title}</h4>
@@ -3769,7 +3748,7 @@ export default function DcaExperience() {
                         <YAxis type="category" dataKey="name" hide />
                         <Tooltip
                           formatter={(value, name) => [
-                            `${Number(value).toLocaleString('en-US', { maximumFractionDigits: 0 })} BTC`,
+                            `${Number(value).toLocaleString('en-US', { maximumFractionDigits: 3 })} BTC`,
                             name === 'circulating' ? t.market.supply_circulating : t.market.supply_remaining,
                           ]}
                         />
@@ -3840,10 +3819,6 @@ export default function DcaExperience() {
                   </div>
                 </div>
               )}
-              <p className="mt-3 text-xs text-zinc-500">
-                {t.market.halving_estimate_note}
-                {displayMarket?.networkStats ? ` · ${t.market.halving_block_height} ${displayMarket.networkStats.blockHeight.toLocaleString('en-US')}` : ''}
-              </p>
             </Panel>
           </section>
         </div>
