@@ -15,6 +15,7 @@ import {
   ArrowDownRight,
   ArrowRight,
   ArrowUpRight,
+  BarChart3,
   BookOpen,
   Calculator,
   CalendarDays,
@@ -3698,15 +3699,25 @@ export default function DcaExperience() {
               </h3>
             </div>
             <div className="grid gap-3 sm:grid-cols-2 xl:grid-cols-4">
-              <MetricPanel label={t.market.stat_market_cap} value={formatMarketCompact(displayMarket?.marketCap ?? null, marketCurrency)} />
-              <MetricPanel label={t.market.stat_volume} value={formatMarketCompact(displayMarket?.tradingVolume24h ?? null, marketCurrency)} />
+              <MetricPanel
+                label={t.market.stat_market_cap}
+                value={formatMarketCompact(displayMarket?.marketCap ?? null, marketCurrency)}
+                className="border-t-2 border-t-orange-400"
+              />
+              <MetricPanel
+                label={t.market.stat_volume}
+                value={formatMarketCompact(displayMarket?.tradingVolume24h ?? null, marketCurrency)}
+                className="border-t-2 border-t-slate-300"
+              />
               <MetricPanel
                 label={t.market.stat_circulating_supply}
                 value={circulatingSupply == null ? '—' : `${circulatingSupply.toLocaleString('en-US', { maximumFractionDigits: 8 })} BTC`}
+                className="border-t-2 border-t-orange-200"
               />
               <MetricPanel
                 label={t.market.stat_max_supply}
                 value={maxSupply == null ? '—' : `${maxSupply.toLocaleString('en-US', { maximumFractionDigits: 8 })} BTC`}
+                className="border-t-2 border-t-zinc-300"
                 detail={supplyIssuedPercent != null
                   ? t.market.stat_supply_issued.replace(
                       '{percent}',
@@ -3717,11 +3728,13 @@ export default function DcaExperience() {
               <MetricPanel
                 label={t.market.stat_dominance}
                 value={displayMarket?.marketCapDominance == null ? '—' : `${displayMarket.marketCapDominance.toFixed(2)}%`}
+                className="border-t-2 border-t-amber-300"
               />
               <MetricPanel
                 label={t.market.stat_ath}
                 value={formatMarketCurrency(displayMarket?.allTimeHigh ?? null, marketCurrency)}
                 detail={displayMarket?.allTimeHighDate ? formatDate(displayMarket.allTimeHighDate) : undefined}
+                className="border-t-2 border-t-slate-300"
               />
               <MetricPanel
                 label={t.market.stat_from_ath}
@@ -3735,10 +3748,17 @@ export default function DcaExperience() {
                       ? 'text-emerald-600'
                       : 'text-zinc-900'
                   : 'text-zinc-900'}
+                className={displayMarket?.allTimeHigh && displayMarket.currentPrice
+                  ? displayMarket.currentPrice < displayMarket.allTimeHigh
+                    ? 'border-t-2 border-t-rose-300'
+                    : displayMarket.currentPrice > displayMarket.allTimeHigh
+                      ? 'border-t-2 border-t-emerald-300'
+                      : 'border-t-2 border-t-zinc-300'
+                  : 'border-t-2 border-t-zinc-300'}
               />
             </div>
             <div className="grid gap-4 lg:grid-cols-2 xl:grid-cols-3">
-              <Panel className="overflow-hidden border-zinc-200/80 bg-gradient-to-br from-white via-white to-orange-50/30 p-4 shadow-sm transition-shadow hover:shadow-md sm:p-5 xl:col-span-2">
+              <Panel className="overflow-hidden border-zinc-200/80 border-t-2 border-t-orange-400 bg-white p-4 shadow-sm transition-all duration-200 hover:-translate-y-0.5 hover:shadow-lg sm:p-5 xl:col-span-2">
                 <div className="mb-2 flex items-center gap-3">
                   <span className="flex h-9 w-9 shrink-0 items-center justify-center rounded-xl bg-orange-50 text-[#f97602]">
                     <Activity className="h-4 w-4" aria-hidden="true" />
@@ -3746,7 +3766,7 @@ export default function DcaExperience() {
                   <h4 className="font-semibold tracking-tight text-zinc-900">{t.market.chart_market_cap_title}</h4>
                 </div>
                 {marketCapHistory.length ? (
-                  <div className="mt-2 h-64 w-full min-w-0">
+                  <div className="mt-3 h-72 w-full min-w-0">
                     <ResponsiveContainer width="100%" height="100%">
                       <AreaChart data={marketCapHistory} margin={{ top: 12, right: 8, left: 0, bottom: 2 }}>
                         <defs>
@@ -3803,10 +3823,10 @@ export default function DcaExperience() {
                 ) : <p className="py-12 text-center text-sm text-zinc-500">{t.market.chart_no_data}</p>}
               </Panel>
 
-              <Panel className="overflow-hidden border-zinc-200/80 bg-gradient-to-br from-white via-white to-slate-50/80 p-4 shadow-sm transition-shadow hover:shadow-md sm:p-5 xl:col-span-2">
+              <Panel className="overflow-hidden border-zinc-200/80 border-t-2 border-t-slate-300 bg-white p-4 shadow-sm transition-all duration-200 hover:-translate-y-0.5 hover:shadow-lg sm:p-5">
                 <div className="mb-2 flex items-center gap-3">
                   <span className="flex h-9 w-9 shrink-0 items-center justify-center rounded-xl bg-slate-100 text-slate-600">
-                    <Activity className="h-4 w-4" aria-hidden="true" />
+                    <BarChart3 className="h-4 w-4" aria-hidden="true" />
                   </span>
                   <h4 className="font-semibold tracking-tight text-zinc-900">{t.market.chart_volume_title}</h4>
                 </div>
@@ -3868,7 +3888,7 @@ export default function DcaExperience() {
                 ) : <p className="py-12 text-center text-sm text-zinc-500">{t.market.chart_no_data}</p>}
               </Panel>
 
-              <Panel className="overflow-hidden border-zinc-200/80 bg-gradient-to-br from-white via-white to-orange-50/20 p-4 shadow-sm transition-shadow hover:shadow-md sm:p-5">
+              <Panel className="overflow-hidden border-zinc-200/80 border-t-2 border-t-orange-200 bg-white p-4 shadow-sm transition-all duration-200 hover:-translate-y-0.5 hover:shadow-lg sm:p-5">
                 <div className="mb-2 flex items-center gap-3">
                   <span className="flex h-9 w-9 shrink-0 items-center justify-center rounded-xl bg-orange-50 text-[#f97602]">
                     <Gauge className="h-4 w-4" aria-hidden="true" />
@@ -3950,7 +3970,7 @@ export default function DcaExperience() {
                 ) : <p className="py-12 text-center text-sm text-zinc-500">{t.market.chart_no_data}</p>}
               </Panel>
 
-              <Panel className="overflow-hidden border-zinc-200/80 bg-gradient-to-br from-white via-white to-slate-50/80 p-4 shadow-sm transition-shadow hover:shadow-md sm:p-5">
+              <Panel className="overflow-hidden border-zinc-200/80 border-t-2 border-t-slate-300 bg-white p-4 shadow-sm transition-all duration-200 hover:-translate-y-0.5 hover:shadow-lg sm:p-5 xl:col-span-2">
                 <div className="mb-2 flex items-center gap-3">
                   <span className="flex h-9 w-9 shrink-0 items-center justify-center rounded-xl bg-slate-100 text-slate-600">
                     <Coins className="h-4 w-4" aria-hidden="true" />
@@ -4112,14 +4132,16 @@ function MetricPanel({
   value,
   detail,
   valueClassName,
+  className,
 }: {
   label: string;
   value: string;
   detail?: string;
   valueClassName?: string;
+  className?: string;
 }) {
   return (
-    <Panel className="p-4 bg-white border-zinc-200 shadow-xs">
+    <Panel className={cn('p-4 bg-white border-zinc-200 shadow-xs', className)}>
       <p className="text-xs font-medium text-zinc-500">{label}</p>
       <p className={cn('mt-2 break-words text-xl font-bold', valueClassName ?? 'text-zinc-900')}>{value}</p>
       {detail && <p className="mt-1 text-xs text-zinc-500">{detail}</p>}
