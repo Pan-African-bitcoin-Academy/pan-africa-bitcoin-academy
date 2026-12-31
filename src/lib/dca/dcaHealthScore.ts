@@ -1,4 +1,5 @@
 import type { DcaPlan, DcaPurchase } from '@/app/dca/DcaExperience';
+import { getScheduledDates } from '@/app/dca/dca-calculations';
 
 export interface HealthScoreResult {
   overallScore: number; // 0 - 100
@@ -72,32 +73,23 @@ export function calculateDcaHealthScore(
     };
   }
 
-  const now = new Date();
-  const planStart = new Date(plan.startDate);
-  const windowStart = new Date(now.getTime() - daysWindow * 24 * 60 * 60 * 1000);
-  const effectiveStart = planStart > windowStart ? planStart : windowStart;
+  const today = new Date().toISOString().slice(0, 10);
+  const windowStart = new Date(Date.now() - daysWindow * 24 * 60 * 60 * 1000)
+    .toISOString()
+    .slice(0, 10);
+  const evaluationStart = plan.startDate > windowStart ? plan.startDate : windowStart;
+  const evaluationEnd = plan.endDate < today ? plan.endDate : today;
+  const dueDates = evaluationStart <= evaluationEnd
+    ? getScheduledDates(plan.startDate, evaluationEnd, plan.frequency)
+      .filter((date) => date >= evaluationStart)
+    : [];
+  const planPurchases = purchases.filter((purchase) => purchase.planId === plan.id);
+  const windowPurchases = planPurchases.filter((purchase) =>
+    purchase.purchaseDate >= evaluationStart && purchase.purchaseDate <= evaluationEnd
+  );
+  const dueContributions = dueDates.length;
 
-  // Determine cadence in days
-  const freqDays =
-    plan.frequency === 'daily'
-      ? 1
-      : plan.frequency === 'weekly'
-      ? 7
-      : plan.frequency === 'biweekly'
-      ? 14
-      : 30; // monthly
-
-  const daysActive = Math.max(0, Math.floor((now.getTime() - effectiveStart.getTime()) / (1000 * 60 * 60 * 24)));
-  const dueContributions = Math.max(1, Math.floor(daysActive / freqDays));
-
-  // Purchases within evaluation window
-  const windowPurchases = purchases.filter((p) => {
-    const pDate = new Date(p.purchaseDate);
-    return pDate >= effectiveStart && pDate <= now;
-  });
-
-  // Not enough data rule: User registered/started less than 1 cadence period ago and hasn't logged yet
-  if (daysActive < freqDays && windowPurchases.length === 0) {
+  if (dueContributions === 0) {
     return {
       overallScore: 100,
       classification: 'Good',
@@ -113,17 +105,17 @@ export function calculateDcaHealthScore(
         onTimeContributions: 0,
         dueContributions: 0,
         recordedAmount: 0,
-        plannedAmount: plan.contributionAmount,
-        currentSats: 0,
-        targetSats: 1000000,
+        plannedAmount: 0,
+        currentSats: Math.round(planPurchases.reduce((sum, purchase) => sum + purchase.btcReceived, 0) * 100_000_000),
+        targetSats: plan.targetBtc ? Math.round(plan.targetBtc * 100_000_000) : 0,
         activeTrackingPeriods: 0,
-        expectedTrackingPeriods: 1,
+        expectedTrackingPeriods: 0,
       },
       insights: [
         {
           type: 'info',
           title: 'Getting Started',
-          description: 'Complete and record your first contribution period to establish your active health score.',
+          description: 'No scheduled contributions have fallen within this evaluation window.',
         },
       ],
     };
@@ -131,35 +123,58 @@ export function calculateDcaHealthScore(
 
   // 1. Schedule Consistency (35% weight)
   // Evaluates on-time contribution events vs due periods
-  const onTimeCount = Math.min(dueContributions, windowPurchases.length);
-  const scheduleConsistency = Math.round(Math.min(100, (onTimeCount / dueContributions) * 100));
+  const loggedSlots = new Set<number>();
+  for (const purchase of windowPurchases) {
+    let slot = -1;
+    for (let index = 0; index < dueDates.length; index += 1) {
+      const periodEnd = dueDates[index + 1] ?? evaluationEnd;
+      if (purchase.purchaseDate >= dueDates[index] &&
+        (index === dueDates.length - 1 ? purchase.purchaseDate <= periodEnd : purchase.purchaseDate < periodEnd)) {
+        slot = index;
+        break;
+      }
+    }
+    if (slot >= 0) loggedSlots.add(slot);
+  }
+  const onTimeCount = loggedSlots.size;
+  const scheduleConsistency = Math.round((onTimeCount / dueContributions) * 100);
 
   // 2. Contribution Consistency (30% weight)
   // Compares total amount recorded vs planned recurring amount
-  const plannedAmount = dueContributions * (plan.contributionAmount || 1);
+  const plannedAmount = dueContributions * plan.contributionAmount +
+    (plan.startDate >= evaluationStart && plan.startDate <= evaluationEnd ? plan.initialContribution : 0);
   const recordedAmount = windowPurchases.reduce((acc, p) => acc + (p.amountUsd || 0), 0);
   const contributionConsistency = Math.round(Math.min(100, (recordedAmount / Math.max(1, plannedAmount)) * 100));
 
   // 3. Goal Progress (20% weight)
   // Accumulation progress against plan's projected or target satoshis (or initial target of 0.01 BTC if unspecified)
-  const totalSatsAccumulated = purchases.reduce((acc, p) => acc + Math.round((p.btcReceived || 0) * 100_000_000), 0);
-  // Target: based on planned accumulation over duration or default 1,000,000 sats
-  const targetSats = Math.max(500000, Math.round(((plan.contributionAmount * 52) / 80000) * 100_000_000));
-  const goalProgress = Math.round(Math.min(100, (totalSatsAccumulated / targetSats) * 100));
+  const totalSatsAccumulated = Math.round(planPurchases.reduce((acc, purchase) => acc + (purchase.btcReceived || 0), 0) * 100_000_000);
+  const targetSats = plan.targetBtc ? Math.round(plan.targetBtc * 100_000_000) : 0;
+  const goalProgress = targetSats > 0
+    ? Math.round(Math.min(100, (totalSatsAccumulated / targetSats) * 100))
+    : 100;
 
   // 4. Tracking Activity (15% weight)
   // Up-to-date logging regularity without multi-week silence
-  const expectedTrackingPeriods = dueContributions;
-  const activeTrackingPeriods = Math.min(expectedTrackingPeriods, windowPurchases.length);
-  const trackingActivity = Math.round(Math.min(100, (activeTrackingPeriods / Math.max(1, expectedTrackingPeriods)) * 100));
+  const startMonth = new Date(`${evaluationStart}T00:00:00.000Z`);
+  const endMonth = new Date(`${evaluationEnd}T00:00:00.000Z`);
+  const expectedTrackingPeriods =
+    (endMonth.getUTCFullYear() - startMonth.getUTCFullYear()) * 12 +
+    endMonth.getUTCMonth() - startMonth.getUTCMonth() + 1;
+  const activeTrackingPeriods = new Set(
+    windowPurchases.map((purchase) => purchase.purchaseDate.slice(0, 7)),
+  ).size;
+  const trackingActivity = Math.round(
+    Math.min(100, (activeTrackingPeriods / expectedTrackingPeriods) * 100),
+  );
 
   // Weighted overall calculation
-  const overall = Math.round(
+  const weightedScore =
     scheduleConsistency * 0.35 +
     contributionConsistency * 0.3 +
-    goalProgress * 0.2 +
-    trackingActivity * 0.15
-  );
+    goalProgress * (targetSats > 0 ? 0.2 : 0) +
+    trackingActivity * 0.15;
+  const overall = Math.round(targetSats > 0 ? weightedScore : weightedScore / 0.8);
 
   // Classification
   let classification: HealthScoreResult['classification'] = 'Poor';
@@ -218,13 +233,15 @@ export function calculateDcaHealthScore(
     });
   }
 
-  insights.push({
-    type: 'info',
-    title: isTi ? 'ምዕባለ ሸቶ' : 'Goal Progression',
-    description: isTi
-      ? `${goalProgress}% ካብቲ ዝመረጽካዮ ናይ ምእካብ ሸቶ በጺሕካ ኣለኻ (${(totalSatsAccumulated / 100_000_000).toFixed(4)} BTC ተኣኪቡ)።`
-      : `You have reached ${goalProgress}% of your accumulation target (${(totalSatsAccumulated / 100_000_000).toFixed(4)} BTC accumulated).`,
-  });
+  if (targetSats > 0) {
+    insights.push({
+      type: 'info',
+      title: isTi ? 'ምዕባለ ሸቶ' : 'Goal Progression',
+      description: isTi
+        ? `${goalProgress}% ካብቲ ዝመረጽካዮ ናይ ምእካብ ሸቶ በጺሕካ ኣለኻ (${(totalSatsAccumulated / 100_000_000).toFixed(4)} BTC ተኣኪቡ)።`
+        : `You have reached ${goalProgress}% of your accumulation target (${(totalSatsAccumulated / 100_000_000).toFixed(4)} BTC accumulated).`,
+    });
+  }
 
   return {
     overallScore: overall,

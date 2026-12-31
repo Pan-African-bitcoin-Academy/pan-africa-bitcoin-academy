@@ -40,6 +40,8 @@ function mapPlan(body: Record<string, unknown>) {
     end_date: body.endDate,
     initial_contribution: body.initialContribution,
     fee_percent: body.feePercent,
+    target_btc: body.targetBtc ?? null,
+    target_date: body.targetDate || null,
     notes: body.notes,
     ...(body.status === undefined ? {} : { status: body.status }),
   };
@@ -57,6 +59,12 @@ function validPlan(body: Record<string, unknown>): boolean {
     body.endDate >= body.startDate &&
     numberInRange(body.initialContribution, 0, 1_000_000_000) &&
     numberInRange(body.feePercent, 0, 100) &&
+    (body.targetBtc === undefined || body.targetBtc === null ||
+      numberInRange(body.targetBtc, 0.00000001, 21_000_000)) &&
+    (body.targetDate === undefined || body.targetDate === null || body.targetDate === '' ||
+      isDate(body.targetDate)) &&
+    (body.targetDate === undefined || body.targetDate === null || body.targetDate === '' ||
+      body.targetDate >= body.startDate) &&
     typeof body.notes === 'string' &&
     body.notes.length <= 2000 &&
     (body.status === undefined || (typeof body.status === 'string' && STATUSES.has(body.status)));

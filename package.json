@@ -10,7 +10,8 @@
     "lint:strict": "eslint \"src/app/api/**/*.ts\" \"src/lib/**/*.ts\" --max-warnings 0",
     "lint:changed": "node scripts/lint-changed.mjs",
     "lint:ci": "node scripts/lint-changed.mjs",
-    "lint:staged": "lint-staged"
+    "lint:staged": "lint-staged",
+    "test:dca": "node --test tests/dca-calculations.test.mjs"
   },
   "overrides": {
     "date-fns": "^4.1.0"

@@ -29,6 +29,74 @@ export interface DcaSimulation {
   skippedPurchases: number;
 }
 
+export function simulateLumpSum({
+  startDate,
+  endDate,
+  amount,
+  feePercent,
+  prices,
+}: {
+  startDate: string;
+  endDate: string;
+  amount: number;
+  feePercent: number;
+  prices: PricePoint[];
+}): DcaSimulation {
+  const sortedPrices = [...prices].sort((a, b) => a.timestamp - b.timestamp);
+  const startMs = parseDate(startDate).getTime();
+  const startPoint = sortedPrices.reduce<PricePoint | null>((closest, point) =>
+    closest === null || Math.abs(point.timestamp - startMs) < Math.abs(closest.timestamp - startMs)
+      ? point
+      : closest,
+  null);
+  const endDateMs = parseDate(endDate).getTime() + DAY_MS - 1;
+  const endPoint = sortedPrices.reduce<PricePoint | null>((latest, point) =>
+    point.timestamp <= endDateMs && (!latest || point.timestamp > latest.timestamp) ? point : latest,
+  null);
+  if (!startPoint ||
+    Math.abs(startPoint.timestamp - startMs) > 3 * DAY_MS ||
+    !endPoint ||
+    amount <= 0 ||
+    startPoint.price <= 0 ||
+    endPoint.price <= 0) {
+    return {
+      purchases: [],
+      totalContributions: 0,
+      totalFees: 0,
+      totalBtc: 0,
+      averagePrice: 0,
+      endPrice: endPoint?.price ?? 0,
+      portfolioValue: 0,
+      profitLoss: 0,
+      skippedPurchases: 1,
+    };
+  }
+  const fees = amount * feePercent / 100;
+  const btc = (amount - fees) / startPoint.price;
+  const endPrice = endPoint.price;
+  return {
+    purchases: [{
+      date: startDate,
+      contribution: amount,
+      price: startPoint.price,
+      fees,
+      btc,
+      cumulativeContribution: amount,
+      cumulativeBtc: btc,
+      portfolioValue: btc * endPrice,
+      historicalValue: btc * startPoint.price,
+    }],
+    totalContributions: amount,
+    totalFees: fees,
+    totalBtc: btc,
+    averagePrice: btc > 0 ? amount / btc : 0,
+    endPrice,
+    portfolioValue: btc * endPrice,
+    profitLoss: btc * endPrice - amount,
+    skippedPurchases: 0,
+  };
+}
+
 const DAY_MS = 24 * 60 * 60 * 1000;
 
 function parseDate(date: string): Date {

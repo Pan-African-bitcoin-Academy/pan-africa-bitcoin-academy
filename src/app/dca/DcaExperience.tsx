@@ -6,6 +6,7 @@ import {
   useMemo,
   useRef,
   useState,
+  type ChangeEvent,
   type FormEvent,
   type ReactNode,
 } from 'react';
@@ -30,7 +31,6 @@ import {
   Key,
   LogOut,
   Gauge,
-  Lightbulb,
   LockKeyhole,
   Maximize2,
   Minimize2,
@@ -91,6 +91,7 @@ import {
   getNextPurchaseDate,
   getScheduledDates,
   simulateDca,
+  simulateLumpSum,
   type DcaFrequency,
   type DcaSimulation,
   type PricePoint,
@@ -109,6 +110,8 @@ export interface DcaPlan {
   endDate: string;
   initialContribution: number;
   feePercent: number;
+  targetBtc: number | null;
+  targetDate: string | null;
   notes: string;
   status: PlanStatus;
   createdAt: string;
@@ -123,6 +126,7 @@ export interface DcaPurchase {
   btcReceived: number;
   feesUsd: number;
   transactionId: string;
+  source: 'manual' | 'exchange' | 'withdrawal' | 'csv_import';
   notes: string;
   depositedToWalletId: string | null;
   isInWallet: boolean;
@@ -246,14 +250,6 @@ function synchronizeActiveCandle(
 
 const STORAGE_KEY = 'pba-dca-v1';
 const SIMULATION_START_DATE = '2020-01-01';
-const sectionLinks: { id: Section; label: string; icon: typeof Activity }[] = [
-  { id: 'overview', label: 'Overview', icon: Gauge },
-  { id: 'learn', label: 'Learn DCA', icon: BookOpen },
-  { id: 'planner', label: 'DCA planner', icon: CalendarDays },
-  { id: 'simulator', label: 'Historical simulator', icon: Activity },
-  { id: 'dashboard', label: 'My dashboard', icon: Wallet },
-  { id: 'market', label: 'Bitcoin market', icon: Coins },
-];
 
 const lessons = [
   {
@@ -867,6 +863,12 @@ function readPlan(value: Record<string, unknown>): DcaPlan {
     endDate: String(value.endDate ?? value.end_date),
     initialContribution: Number(value.initialContribution ?? value.initial_contribution ?? 0),
     feePercent: Number(value.feePercent ?? value.fee_percent ?? 0),
+    targetBtc: value.targetBtc == null && value.target_btc == null
+      ? null
+      : Number(value.targetBtc ?? value.target_btc),
+    targetDate: typeof (value.targetDate ?? value.target_date) === 'string'
+      ? String(value.targetDate ?? value.target_date)
+      : null,
     notes: String(value.notes ?? ''),
     status: String(value.status ?? 'active') as PlanStatus,
     createdAt: String(value.createdAt ?? value.created_at ?? new Date().toISOString()),
@@ -885,6 +887,9 @@ function readPurchase(value: Record<string, unknown>): DcaPurchase {
     btcReceived: Number(value.btcReceived ?? value.btc_received),
     feesUsd: Number(value.feesUsd ?? value.fees_usd ?? 0),
     transactionId: String(value.transactionId ?? value.transaction_id ?? ''),
+    source: ['manual', 'exchange', 'withdrawal', 'csv_import'].includes(String(value.source))
+      ? String(value.source) as DcaPurchase['source']
+      : 'manual',
     notes: String(value.notes ?? ''),
     depositedToWalletId: typeof (value.depositedToWalletId ?? value.deposited_to_wallet_id) === 'string'
       ? String(value.depositedToWalletId ?? value.deposited_to_wallet_id)
@@ -1260,6 +1265,8 @@ export default function DcaExperience() {
   const [planEndDate, setPlanEndDate] = useState(() => dateOffset(365));
   const [planInitial, setPlanInitial] = useState('0');
   const [planFee, setPlanFee] = useState('0');
+  const [planTargetBtc, setPlanTargetBtc] = useState('');
+  const [planTargetDate, setPlanTargetDate] = useState('');
   const [planNotes, setPlanNotes] = useState('');
   const [simContribution, setSimContribution] = useState('20');
   const [simFrequency, setSimFrequency] = useState<DcaFrequency>('weekly');
@@ -1273,9 +1280,20 @@ export default function DcaExperience() {
   const [purchaseBtc, setPurchaseBtc] = useState('');
   const [purchaseFees, setPurchaseFees] = useState('0');
   const [purchaseTxid, setPurchaseTxid] = useState('');
+  const [purchaseSource, setPurchaseSource] = useState<DcaPurchase['source']>('manual');
   const [purchaseNotes, setPurchaseNotes] = useState('');
   const [purchasePlanId, setPurchasePlanId] = useState('');
   const [portfolioFilterId, setPortfolioFilterId] = useState('all');
+  const [purchaseSourceFilter, setPurchaseSourceFilter] = useState<'all' | DcaPurchase['source']>('all');
+  const [purchaseWalletFilter, setPurchaseWalletFilter] = useState('all');
+  const [purchaseDateFrom, setPurchaseDateFrom] = useState('');
+  const [purchaseDateTo, setPurchaseDateTo] = useState('');
+  const [purchaseSearch, setPurchaseSearch] = useState('');
+  const [selectedPurchaseIds, setSelectedPurchaseIds] = useState<Set<string>>(new Set());
+  const [bulkSource, setBulkSource] = useState<DcaPurchase['source']>('manual');
+  const [satsOnly, setSatsOnly] = useState(false);
+  const [csvPreview, setCsvPreview] = useState<DcaPurchase[]>([]);
+  const [csvPreviewPlanId, setCsvPreviewPlanId] = useState('');
   const [purchaseWalletId, setPurchaseWalletId] = useState('');
   const [purchaseWalletTransferDate, setPurchaseWalletTransferDate] = useState(todayInputValue);
   const [isBtcManual, setIsBtcManual] = useState(false);
@@ -1656,6 +1674,20 @@ export default function DcaExperience() {
   const estimatedBtc = market?.currentPrice
     ? (plannedContributions - plannedFees) / market.currentPrice
     : null;
+  const planTargetBtcNumber = planTargetBtc.trim() ? Number(planTargetBtc) : null;
+  const accumulatedBtc = editingPlanId
+    ? purchases.reduce((sum, purchase) =>
+      purchase.planId === editingPlanId ? sum + purchase.btcReceived : sum, 0)
+    : 0;
+  const remainingTargetBtc = planTargetBtcNumber ? Math.max(0, planTargetBtcNumber - accumulatedBtc) : null;
+  const targetDateMs = planTargetDate ? new Date(`${planTargetDate}T00:00:00.000Z`).getTime() : null;
+  const daysToTarget = targetDateMs
+    ? Math.ceil((targetDateMs - Date.parse(`${todayInputValue()}T00:00:00.000Z`)) / 86400000)
+    : null;
+  const scheduledGoalPurchases = planTargetDate
+    ? getScheduledDates(planStartDate, planTargetDate, planFrequency)
+      .filter((date) => date >= todayInputValue()).length
+    : 0;
 
   const simulation: DcaSimulation | null = useMemo(() => {
     const amount = Number(simContribution);
@@ -1674,15 +1706,109 @@ export default function DcaExperience() {
     });
   }, [historicalPrices, simContribution, simEndDate, simFee, simFrequency, simInitial, simStartDate]);
 
+  const lumpSumSimulation: DcaSimulation | null = useMemo(() => {
+    if (!simulation || !historicalPrices.length) return null;
+    const rangeStart = new Date(`${simStartDate}T00:00:00.000Z`).getTime();
+    const rangeEnd = new Date(`${simEndDate}T23:59:59.999Z`).getTime();
+    const prices = historicalPrices.filter((point) =>
+      point.timestamp >= rangeStart - 3 * 86400000 &&
+      point.timestamp <= rangeEnd + 3 * 86400000
+    );
+    return simulateLumpSum({
+      startDate: simStartDate,
+      endDate: simEndDate,
+      amount: simulation.totalContributions,
+      feePercent: Math.min(100, Math.max(0, Number(simFee) || 0)),
+      prices,
+    });
+  }, [historicalPrices, simEndDate, simFee, simStartDate, simulation]);
+
+  const feeSensitivity = useMemo(() => {
+    if (!simulation || !historicalPrices.length) return [];
+    const baseFee = Math.min(100, Math.max(0, Number(simFee) || 0));
+    const rangeStart = new Date(`${simStartDate}T00:00:00.000Z`).getTime();
+    const rangeEnd = new Date(`${simEndDate}T23:59:59.999Z`).getTime();
+    const prices = historicalPrices.filter((point) =>
+      point.timestamp >= rangeStart - 3 * 86400000 &&
+      point.timestamp <= rangeEnd + 3 * 86400000
+    );
+    return [...new Set([0, baseFee, Math.min(100, baseFee * 2)])].map((feePercent) => ({
+      feePercent,
+      result: simulateDca({
+        startDate: simStartDate,
+        endDate: simEndDate,
+        contribution: Number(simContribution) || 0,
+        frequency: simFrequency,
+        feePercent,
+        initialContribution: Math.max(0, Number(simInitial) || 0),
+        prices,
+      }),
+    }));
+  }, [historicalPrices, simContribution, simEndDate, simFee, simFrequency, simInitial, simStartDate, simulation]);
+
+  const frequencySensitivity = useMemo(() => {
+    if (!historicalPrices.length) return [];
+    const rangeStart = new Date(`${simStartDate}T00:00:00.000Z`).getTime();
+    const rangeEnd = new Date(`${simEndDate}T23:59:59.999Z`).getTime();
+    const prices = historicalPrices.filter((point) =>
+      point.timestamp >= rangeStart - 3 * 86400000 &&
+      point.timestamp <= rangeEnd + 3 * 86400000
+    );
+    const frequencyResults: Array<{ frequency: DcaFrequency; result: DcaSimulation }> = [];
+    const recurringBudget = Math.max(0, (simulation?.totalContributions ?? 0) - Math.max(0, Number(simInitial) || 0));
+    for (const frequency of ['daily', 'weekly', 'biweekly', 'monthly'] as DcaFrequency[]) {
+      const scheduledDates = getScheduledDates(simStartDate, simEndDate, frequency);
+      const contribution = scheduledDates.length > 0
+        ? recurringBudget / scheduledDates.length
+        : 0;
+      frequencyResults.push({
+        frequency,
+        result: simulateDca({
+          startDate: simStartDate,
+          endDate: simEndDate,
+          contribution,
+          frequency,
+          feePercent: Math.min(100, Math.max(0, Number(simFee) || 0)),
+          initialContribution: Math.max(0, Number(simInitial) || 0),
+          prices,
+        }),
+      });
+    }
+    return frequencyResults;
+  }, [historicalPrices, simEndDate, simFee, simInitial, simStartDate, simulation]);
+
   const portfolioPurchases = useMemo(() => {
-    if (portfolioFilterId === 'all') return purchases;
-    if (portfolioFilterId === 'main') return purchases.filter((purchase) => !purchase.planId);
-    return purchases.filter((purchase) => purchase.planId === portfolioFilterId);
-  }, [portfolioFilterId, purchases]);
+    let records = purchases;
+    if (portfolioFilterId === 'main') records = records.filter((purchase) => !purchase.planId);
+    else if (portfolioFilterId !== 'all') records = records.filter((purchase) => purchase.planId === portfolioFilterId);
+    if (purchaseSourceFilter !== 'all') records = records.filter((purchase) => purchase.source === purchaseSourceFilter);
+    if (purchaseWalletFilter === 'none') records = records.filter((purchase) => !purchase.depositedToWalletId);
+    else if (purchaseWalletFilter !== 'all') {
+      records = records.filter((purchase) => purchase.depositedToWalletId === purchaseWalletFilter);
+    }
+    if (purchaseDateFrom) records = records.filter((purchase) => purchase.purchaseDate >= purchaseDateFrom);
+    if (purchaseDateTo) records = records.filter((purchase) => purchase.purchaseDate <= purchaseDateTo);
+    const query = purchaseSearch.trim().toLowerCase();
+    if (query) {
+      records = records.filter((purchase) =>
+        purchase.transactionId.toLowerCase().includes(query) ||
+        purchase.notes.toLowerCase().includes(query) ||
+        purchase.purchaseDate.includes(query)
+      );
+    }
+    return records;
+  }, [portfolioFilterId, purchaseDateFrom, purchaseDateTo, purchaseSearch, purchaseSourceFilter, purchaseWalletFilter, purchases]);
 
   const portfolioLabel = (planId: string | null) => {
     if (!planId) return 'Main portfolio (Other)';
     return plans.find((plan) => plan.id === planId)?.name ?? 'Main portfolio (Other)';
+  };
+
+  const purchaseSourceLabel = (source: DcaPurchase['source']) => {
+    if (source === 'exchange') return t.dca_updates.source_exchange;
+    if (source === 'withdrawal') return t.dca_updates.source_withdrawal;
+    if (source === 'csv_import') return t.dca_updates.source_csv;
+    return t.dca_updates.source_manual;
   };
 
   const purchaseStats = useMemo(() => {
@@ -1699,6 +1825,58 @@ export default function DcaExperience() {
       averagePrice: totalBtc > 0 ? (totalSpent + totalFees) / totalBtc : 0,
     };
   }, [portfolioPurchases, market?.currentPrice]);
+
+  const holdingsBySource = useMemo(() => {
+    const totals = new Map<DcaPurchase['source'], number>();
+    for (const purchase of portfolioPurchases) {
+      totals.set(purchase.source, (totals.get(purchase.source) ?? 0) + purchase.btcReceived);
+    }
+    return [...totals.entries()].map(([source, btc]) => ({ source, btc }));
+  }, [portfolioPurchases]);
+
+  const nextAction = useMemo(() => {
+    const activePlan = plans.find((plan) => plan.status === 'active') ?? plans[0];
+    if (!activePlan) {
+      return {
+        title: t.dca_updates.create_first_plan,
+        detail: t.dca_updates.new_plan_detail,
+        action: t.overview.card_02_action,
+        targetPlanId: null,
+      };
+    }
+    const today = todayInputValue();
+    const nextDate = today <= activePlan.endDate
+      ? getNextPurchaseDate(activePlan.startDate, activePlan.frequency)
+      : null;
+    const planPurchases = purchases.filter((purchase) => purchase.planId === activePlan.id);
+    const dueDates = today >= activePlan.startDate
+      ? getScheduledDates(activePlan.startDate, today < activePlan.endDate ? today : activePlan.endDate, activePlan.frequency)
+      : [];
+    const loggedSlots = dueDates.map((date, index) => {
+      const periodEnd = dueDates[index + 1] ?? today;
+      return planPurchases.some((purchase) =>
+        purchase.purchaseDate >= date &&
+        (index === dueDates.length - 1 ? purchase.purchaseDate <= periodEnd : purchase.purchaseDate < periodEnd)
+      );
+    });
+    let streak = 0;
+    for (let index = loggedSlots.length - 1; index >= 0 && loggedSlots[index]; index -= 1) streak += 1;
+    const targetProgress = activePlan.targetBtc
+      ? Math.min(100, (planPurchases.reduce((sum, purchase) => sum + purchase.btcReceived, 0) / activePlan.targetBtc) * 100)
+      : null;
+    const missed = loggedSlots.filter((logged) => !logged).length;
+    const setupSteps = [
+      Boolean(activePlan),
+      purchases.length > 0,
+      wallets.length > 0,
+    ].filter(Boolean).length;
+    return {
+      title: nextDate ? `${t.dca_updates.next_purchase_date}: ${formatDate(nextDate)}` : t.dca_updates.plan_complete,
+      detail: `${formatCurrency(activePlan.contributionAmount)} · ${activePlan.frequency} · ${t.dca_updates.purchase_streak.replace('{n}', String(streak))}${missed > 0 ? ` · ${t.dca_updates.missed_period_count.replace('{n}', String(missed)).replace('{s}', missed === 1 ? '' : 's')}` : ''}${targetProgress !== null ? ` · ${t.dca_updates.goal_percent.replace('{n}', targetProgress.toFixed(1))}` : ''} · ${t.dca_updates.setup_progress} ${setupSteps}/3`,
+      action: t.dca_updates.log_purchase,
+      targetPlanId: activePlan.id,
+    };
+  }, [plans, purchases, wallets, t]);
 
   const monthlyData = useMemo(() => {
     const buckets = new Map<string, { month: string; contributions: number; btc: number }>();
@@ -1793,6 +1971,8 @@ export default function DcaExperience() {
     const contributionAmount = Number(planContribution);
     const initialContribution = Number(planInitial);
     const feePercent = Number(planFee);
+    const targetBtc = planTargetBtc.trim() ? Number(planTargetBtc) : null;
+    const targetDate = planTargetDate.trim() || null;
     if (
       !planName.trim() ||
       !Number.isFinite(contributionAmount) ||
@@ -1802,6 +1982,8 @@ export default function DcaExperience() {
       !Number.isFinite(feePercent) ||
       feePercent < 0 ||
       feePercent > 100 ||
+      (targetBtc !== null && (!Number.isFinite(targetBtc) || targetBtc <= 0)) ||
+      (targetDate !== null && targetDate < planStartDate) ||
       planStartDate > planEndDate
     ) {
       setErrorMessage('Check the plan name, contribution, fee, and date range.');
@@ -1820,6 +2002,8 @@ export default function DcaExperience() {
         endDate: planEndDate,
         initialContribution,
         feePercent,
+        targetBtc,
+        targetDate,
         notes: planNotes.trim(),
         status: existing?.status ?? 'active',
         createdAt: existing?.createdAt ?? new Date().toISOString(),
@@ -1835,6 +2019,8 @@ export default function DcaExperience() {
       setPlanEndDate(dateOffset(365));
       setPlanInitial('0');
       setPlanFee('0');
+      setPlanTargetBtc('');
+      setPlanTargetDate('');
       setPlanNotes('');
       setEditingPlanId(null);
       setNotice(existing ? 'Plan updated.' : 'Plan saved.');
@@ -1855,6 +2041,8 @@ export default function DcaExperience() {
     setPlanEndDate(plan.endDate);
     setPlanInitial(String(plan.initialContribution));
     setPlanFee(String(plan.feePercent));
+    setPlanTargetBtc(plan.targetBtc ? String(plan.targetBtc) : '');
+    setPlanTargetDate(plan.targetDate ?? '');
     setPlanNotes(plan.notes);
     setSection('planner');
     window.scrollTo({ top: 0, behavior: 'smooth' });
@@ -1916,6 +2104,22 @@ export default function DcaExperience() {
       setErrorMessage('Enter a valid date, amount, purchase price, BTC received, and fee.');
       return;
     }
+    if (!editingPurchaseId) {
+      const duplicate = purchases.find((item) =>
+        item.purchaseDate === purchaseDate &&
+        item.amountUsd === amountUsd &&
+        item.btcPrice === btcPrice &&
+        item.btcReceived === btcReceived &&
+        (purchaseTxid.trim() === '' || item.transactionId === purchaseTxid.trim())
+      );
+      const duplicateTxid = purchaseTxid.trim()
+        ? purchases.find((item) => item.transactionId.toLowerCase() === purchaseTxid.trim().toLowerCase())
+        : undefined;
+      if (duplicateTxid) {
+        if (!window.confirm('A purchase with this transaction ID already exists. Save it again?')) return;
+      }
+      if (duplicate && !window.confirm('A similar purchase record already exists. Save it again?')) return;
+    }
 
     setSaving(true);
     try {
@@ -1931,6 +2135,7 @@ export default function DcaExperience() {
         btcReceived,
         feesUsd,
         transactionId: purchaseTxid.trim(),
+        source: purchaseSource,
         notes: purchaseNotes.trim(),
         depositedToWalletId: purchaseWalletId || null,
         isInWallet: Boolean(purchaseWalletId),
@@ -1957,6 +2162,7 @@ export default function DcaExperience() {
     setPurchaseBtc('');
     setPurchaseFees('0');
     setPurchaseTxid('');
+    setPurchaseSource('manual');
     setPurchaseNotes('');
     setPurchasePlanId('');
     setPurchaseWalletId('');
@@ -1973,6 +2179,7 @@ export default function DcaExperience() {
     setPurchaseBtc(String(purchase.btcReceived));
     setPurchaseFees(String(purchase.feesUsd));
     setPurchaseTxid(purchase.transactionId);
+    setPurchaseSource(purchase.source);
     setPurchaseNotes(purchase.notes);
     setPurchasePlanId(purchase.planId ?? '');
     setPurchaseWalletId(purchase.isInWallet ? purchase.depositedToWalletId ?? '' : '');
@@ -2003,7 +2210,7 @@ export default function DcaExperience() {
 
   const exportPurchases = () => {
     const rows = [
-      ['Date', 'Portfolio', 'Amount USD', 'BTC price USD', 'BTC received', 'Fees USD', 'Transaction ID', 'Notes'],
+      ['Date', 'Portfolio', 'Amount USD', 'BTC price USD', 'BTC received', 'Fees USD', 'Transaction ID', 'Source', 'Notes'],
       ...purchases.map((item) => [
         item.purchaseDate,
         portfolioLabel(item.planId),
@@ -2012,6 +2219,7 @@ export default function DcaExperience() {
         item.btcReceived,
         item.feesUsd,
         item.transactionId,
+        item.source,
         item.notes,
       ]),
     ];
@@ -2022,6 +2230,189 @@ export default function DcaExperience() {
     anchor.download = 'pba-dca-purchases.csv';
     anchor.click();
     URL.revokeObjectURL(url);
+  };
+
+  const applyBulkSource = async () => {
+    if (!selectedPurchaseIds.size) return;
+    clearMessages();
+    setSaving(true);
+    try {
+      let updatedRecords: DcaPurchase[];
+      if (isAuthenticated) {
+        const data = await requestJson('/api/dca/purchases', {
+          method: 'PATCH',
+          body: JSON.stringify({ ids: [...selectedPurchaseIds], source: bulkSource }),
+        });
+        if (!Array.isArray(data.purchases)) throw new Error('The updated purchases could not be confirmed.');
+        updatedRecords = data.purchases
+          .filter((item): item is Record<string, unknown> => !!item && typeof item === 'object')
+          .map(readPurchase);
+        if (updatedRecords.length !== selectedPurchaseIds.size) {
+          throw new Error('The selected purchases could not all be confirmed.');
+        }
+      } else {
+        updatedRecords = purchases
+          .filter((purchase) => selectedPurchaseIds.has(purchase.id))
+          .map((purchase) => ({ ...purchase, source: bulkSource }));
+      }
+      const updateMap = new Map(updatedRecords.map((purchase) => [purchase.id, purchase]));
+      setPurchases((current) => current.map((purchase) => updateMap.get(purchase.id) ?? purchase));
+      setSelectedPurchaseIds(new Set());
+      setNotice(`${updatedRecords.length} purchase${updatedRecords.length === 1 ? '' : 's'} updated.`);
+    } catch (error) {
+      setErrorMessage(error instanceof Error ? error.message : 'Unable to update selected purchases.');
+    } finally {
+      setSaving(false);
+    }
+  };
+
+  const importPurchases = async (event: ChangeEvent<HTMLInputElement>) => {
+    const file = event.target.files?.[0];
+    event.target.value = '';
+    if (!file) return;
+    clearMessages();
+    setCsvPreview([]);
+    setCsvPreviewPlanId('');
+    try {
+      if (file.size > 5 * 1024 * 1024) throw new Error('CSV files must be 5 MB or smaller.');
+      const text = await file.text();
+      const parseRows = (csv: string) => {
+        const rows: string[][] = [];
+        let row: string[] = [];
+        let value = '';
+        let quoted = false;
+        for (let index = 0; index < csv.length; index += 1) {
+          const char = csv[index];
+          if (char === '"') {
+            if (quoted && csv[index + 1] === '"') {
+              value += '"';
+              index += 1;
+            } else {
+              quoted = !quoted;
+            }
+          } else if (char === ',' && !quoted) {
+            row.push(value);
+            value = '';
+          } else if ((char === '\n' || char === '\r') && !quoted) {
+            if (char === '\r' && csv[index + 1] === '\n') index += 1;
+            row.push(value);
+            if (row.some((cell) => cell.trim())) rows.push(row);
+            row = [];
+            value = '';
+          } else {
+            value += char;
+          }
+        }
+        if (quoted) throw new Error('The CSV contains an unclosed quoted field.');
+        row.push(value);
+        if (row.some((cell) => cell.trim())) rows.push(row);
+        return rows;
+      };
+      const rows = parseRows(text);
+      if (rows.length < 2) throw new Error('The CSV must contain a header and at least one purchase.');
+      const header = rows[0].map((item) => item.trim().toLowerCase());
+      const indexOf = (name: string) => header.findIndex((item) => item.includes(name));
+      const dateIndex = indexOf('date');
+      const amountIndex = indexOf('amount usd');
+      const priceIndex = indexOf('btc price');
+      const btcIndex = indexOf('btc received');
+      const feesIndex = indexOf('fees');
+      const txidIndex = indexOf('transaction');
+      const notesIndex = indexOf('notes');
+      if ([dateIndex, amountIndex, priceIndex, btcIndex].includes(-1)) {
+        throw new Error('Expected Date, Amount USD, BTC price USD, and BTC received columns.');
+      }
+      const imported: DcaPurchase[] = [];
+      const importedTransactionIds = new Set<string>();
+      const importedSignatures = new Set<string>();
+      const parseAmount = (value: string | undefined) => Number((value ?? '').replace(/[$,\s]/g, ''));
+      for (const cells of rows.slice(1)) {
+        const purchaseDateValue = cells[dateIndex]?.trim();
+        const amountUsdValue = parseAmount(cells[amountIndex]);
+        const btcPriceValue = parseAmount(cells[priceIndex]);
+        const btcReceivedValue = parseAmount(cells[btcIndex]);
+        const feesUsdValue = feesIndex >= 0 ? parseAmount(cells[feesIndex] || '0') : 0;
+        const isValidDate = /^\d{4}-\d{2}-\d{2}$/.test(purchaseDateValue) &&
+          new Date(`${purchaseDateValue}T00:00:00.000Z`).toISOString().slice(0, 10) === purchaseDateValue;
+        if (!isValidDate ||
+          !Number.isFinite(amountUsdValue) || amountUsdValue <= 0 ||
+          !Number.isFinite(btcPriceValue) || btcPriceValue <= 0 ||
+          !Number.isFinite(btcReceivedValue) || btcReceivedValue <= 0 ||
+          !Number.isFinite(feesUsdValue) || feesUsdValue < 0) continue;
+        const duplicate = purchases.find((item) =>
+          item.purchaseDate === purchaseDateValue &&
+          item.amountUsd === amountUsdValue &&
+          item.btcReceived === btcReceivedValue
+        );
+        const txid = txidIndex >= 0 ? cells[txidIndex]?.trim() ?? '' : '';
+        const duplicateTxid = txid
+          ? purchases.find((item) => item.transactionId.toLowerCase() === txid.toLowerCase())
+          : undefined;
+        const signature = `${purchaseDateValue}|${amountUsdValue}|${btcReceivedValue}`;
+        if (duplicate || duplicateTxid ||
+          (txid && importedTransactionIds.has(txid.toLowerCase())) ||
+          importedSignatures.has(signature)) continue;
+        if (txid) importedTransactionIds.add(txid.toLowerCase());
+        importedSignatures.add(signature);
+        imported.push({
+          id: crypto.randomUUID(),
+          planId: null,
+          purchaseDate: purchaseDateValue,
+          amountUsd: amountUsdValue,
+          btcPrice: btcPriceValue,
+          btcReceived: btcReceivedValue,
+          feesUsd: feesUsdValue,
+          transactionId: txid,
+          source: 'csv_import',
+          notes: notesIndex >= 0 ? cells[notesIndex]?.trim() ?? '' : '',
+          depositedToWalletId: null,
+          isInWallet: false,
+          walletTransferDate: null,
+        });
+      }
+      if (imported.length > 500) throw new Error('Import up to 500 records at a time.');
+      if (!imported.length) throw new Error('No new valid purchase records were found.');
+      setCsvPreview(imported);
+      setNotice(`${imported.length} purchase record${imported.length === 1 ? '' : 's'} ready to import.`);
+    } catch (error) {
+      setErrorMessage(error instanceof Error ? error.message : 'Unable to import the CSV.');
+    }
+  };
+
+  const confirmCsvImport = async () => {
+    if (!csvPreview.length) return;
+    clearMessages();
+    setSaving(true);
+    try {
+      const purchasesToImport = csvPreview.map((purchase) => ({
+        ...purchase,
+        planId: csvPreviewPlanId || null,
+      }));
+      let saved: DcaPurchase[];
+      if (isAuthenticated) {
+        const data = await requestJson('/api/dca/purchases', {
+          method: 'POST',
+          body: JSON.stringify({ purchases: purchasesToImport }),
+        });
+        if (!Array.isArray(data.purchases)) throw new Error('The imported purchases could not be confirmed.');
+        saved = data.purchases
+          .filter((item): item is Record<string, unknown> => !!item && typeof item === 'object')
+          .map(readPurchase);
+        if (saved.length !== purchasesToImport.length) {
+          throw new Error('The imported purchases could not be confirmed.');
+        }
+      } else {
+        saved = purchasesToImport;
+      }
+      setPurchases((current) => [...saved, ...current]);
+      setCsvPreview([]);
+      setCsvPreviewPlanId('');
+      setNotice(`${saved.length} purchase record${saved.length === 1 ? '' : 's'} imported.`);
+    } catch (error) {
+      setErrorMessage(error instanceof Error ? error.message : 'Unable to import the CSV.');
+    } finally {
+      setSaving(false);
+    }
   };
 
   const displayMarket = marketCurrency === 'usd'
@@ -2363,6 +2754,73 @@ export default function DcaExperience() {
             />
           </div>
 
+          <Panel className="border-orange-200 bg-gradient-to-r from-orange-50 to-white">
+            <div className="flex flex-wrap items-center justify-between gap-4">
+              <div className="flex items-start gap-3">
+                <span className="flex h-10 w-10 shrink-0 items-center justify-center rounded-xl bg-[#f97602] text-white shadow-sm">
+                  <CalendarDays className="h-5 w-5" aria-hidden="true" />
+                </span>
+                <div>
+                  <p className="text-xs font-bold uppercase tracking-[0.14em] text-[#f97602]">{t.dca_updates.next_action}</p>
+                  <h3 className="mt-1 text-lg font-bold text-zinc-900">{nextAction.title}</h3>
+                  <p className="mt-1 text-sm text-zinc-600">{nextAction.detail}</p>
+                </div>
+              </div>
+              <PrimaryButton onClick={() => {
+                if (nextAction.targetPlanId) {
+                  setPurchasePlanId(nextAction.targetPlanId);
+                  setSectionAndScroll('dashboard');
+                  setTimeout(() => purchaseFormRef.current?.scrollIntoView({ behavior: 'smooth', block: 'center' }), 120);
+                } else {
+                  setSectionAndScroll('planner');
+                }
+              }}>
+                {nextAction.action} <ArrowRight className="h-4 w-4" aria-hidden="true" />
+              </PrimaryButton>
+            </div>
+          </Panel>
+
+          <Panel>
+            <div className="mb-3 flex flex-wrap items-baseline justify-between gap-2">
+              <h3 className="font-semibold text-zinc-900">{t.dca_updates.setup_progress}</h3>
+              <span className="text-xs font-semibold text-zinc-500">{plans.length + (purchases.length > 0 ? 1 : 0) + (wallets.length > 0 ? 1 : 0)}/3</span>
+            </div>
+            <div className="grid gap-2 md:grid-cols-3">
+              {[
+                {
+                  complete: plans.length > 0,
+                  label: t.dca_updates.setup_create_plan,
+                  target: plans.length ? 'planner' : 'planner',
+                },
+                {
+                  complete: purchases.length > 0,
+                  label: t.dca_updates.setup_record_purchase,
+                  target: 'dashboard',
+                },
+                {
+                  complete: wallets.length > 0,
+                  label: t.dca_updates.setup_connect_wallet,
+                  target: 'dashboard',
+                },
+              ].map((step) => (
+                <button
+                  key={step.label}
+                  type="button"
+                  onClick={() => {
+                    if (step.label === t.dca_updates.setup_connect_wallet) setConnectWalletOpen(true);
+                    else setSectionAndScroll(step.target as Section);
+                  }}
+                  className="flex min-h-11 items-center gap-2 rounded-xl border border-zinc-200 bg-white px-3 text-left text-sm font-semibold text-zinc-700 hover:border-orange-300 hover:bg-orange-50/50"
+                >
+                  {step.complete
+                    ? <Check className="h-4 w-4 shrink-0 text-emerald-600" aria-hidden="true" />
+                    : <CircleAlert className="h-4 w-4 shrink-0 text-zinc-400" aria-hidden="true" />}
+                  {step.label}
+                </button>
+              ))}
+            </div>
+          </Panel>
+
           <div className="grid gap-4 md:grid-cols-3">
             <InfoCard
               number="01"
@@ -2471,6 +2929,26 @@ export default function DcaExperience() {
               <Field label={t.planner.field_initial}>
                 <input className={inputClass} type="number" min="0" step="0.01" value={planInitial} onChange={(event) => setPlanInitial(event.target.value)} />
               </Field>
+              <Field label={t.dca_updates.goal_target_btc}>
+                <input
+                  className={inputClass}
+                  type="number"
+                  min="0.00000001"
+                  step="0.00000001"
+                  value={planTargetBtc}
+                  onChange={(event) => setPlanTargetBtc(event.target.value)}
+                  placeholder="e.g. 0.10"
+                />
+              </Field>
+              <Field label={t.dca_updates.goal_target_date}>
+                <input
+                  className={inputClass}
+                  type="date"
+                  min={planStartDate}
+                  value={planTargetDate}
+                  onChange={(event) => setPlanTargetDate(event.target.value)}
+                />
+              </Field>
               <Field label={t.planner.field_notes}>
                 <input className={inputClass} maxLength={2000} value={planNotes} onChange={(event) => setPlanNotes(event.target.value)} placeholder={t.planner.field_notes_placeholder} />
               </Field>
@@ -2495,6 +2973,23 @@ export default function DcaExperience() {
                 <Metric label={t.planner.estimate_contributions} value={formatCurrency(plannedContributions)} />
                 <Metric label={t.planner.estimate_fees} value={formatCurrency(plannedFees)} />
                 <Metric label={t.planner.estimate_btc} value={estimatedBtc === null ? t.planner.estimate_btc_unavailable : formatBtc(estimatedBtc)} />
+                {planTargetBtcNumber && (
+                  <>
+                    <Metric label={t.dca_updates.target_remaining} value={formatBtc(remainingTargetBtc ?? 0)} />
+                    <Metric
+                      label={planTargetDate ? t.dca_updates.estimated_contribution : t.dca_updates.target_progress}
+                      value={
+                        planTargetDate
+                          ? daysToTarget !== null && daysToTarget < 0
+                            ? t.dca_updates.target_date_passed
+                            : market?.currentPrice && remainingTargetBtc !== null && scheduledGoalPurchases > 0
+                              ? formatCurrency((remainingTargetBtc * market.currentPrice) / scheduledGoalPurchases)
+                              : t.planner.estimate_btc_unavailable
+                          : `${planTargetBtcNumber > 0 ? Math.min(100, (accumulatedBtc / planTargetBtcNumber) * 100).toFixed(1) : '0'}%`
+                      }
+                    />
+                  </>
+                )}
               </div>
             </Panel>
 
@@ -2519,8 +3014,24 @@ export default function DcaExperience() {
                             {formatCurrency(plan.contributionAmount)} · {plan.frequency} · {formatDate(plan.startDate)} – {formatDate(plan.endDate)}
                           </p>
                           <p className="mt-1 text-xs capitalize text-zinc-500">
-                            {plan.status}{plan.status === 'active' && ` · ${t.planner.plan_next_date} ${getNextPurchaseDate(plan.startDate, plan.frequency) ?? t.planner.plan_not_scheduled}`}
+                            {plan.status}{plan.status === 'active' && ` · ${t.planner.plan_next_date} ${todayInputValue() <= plan.endDate ? getNextPurchaseDate(plan.startDate, plan.frequency) ?? t.planner.plan_not_scheduled : t.planner.plan_not_scheduled}`}
                           </p>
+                          {plan.targetBtc && (
+                            <p className="mt-1 text-xs font-semibold text-zinc-600">
+                              {t.dca_updates.goal_target_btc}: {formatBtc(plan.targetBtc)} · {
+                                t.dca_updates.goal_percent.replace(
+                                  '{n}',
+                                  Math.min(
+                                    100,
+                                    (purchases
+                                      .filter((purchase) => purchase.planId === plan.id)
+                                      .reduce((sum, purchase) => sum + purchase.btcReceived, 0) / plan.targetBtc) * 100,
+                                  ).toFixed(1),
+                                )
+                              }
+                              {plan.targetDate ? ` · ${formatDate(plan.targetDate)}` : ''}
+                            </p>
+                          )}
                         </div>
                         <div className="flex flex-wrap gap-1">
                           <IconButton label={t.planner.plan_edit_label} onClick={() => beginPlanEdit(plan)}><Pencil /></IconButton>
@@ -2600,6 +3111,58 @@ export default function DcaExperience() {
                     <MetricPanel label={t.simulator.metric_btc} value={formatBtc(simulation.totalBtc)} />
                     <MetricPanel label={t.simulator.metric_avg_price} value={formatCurrency(simulation.averagePrice)} />
                     <MetricPanel label={t.simulator.metric_value} value={formatCurrency(simulation.portfolioValue)} detail={`${simulation.profitLoss >= 0 ? '+' : ''}${formatCurrency(simulation.profitLoss)} ${t.simulator.metric_value_detail}`} />
+                  </div>
+                  {lumpSumSimulation && (
+                    <Panel>
+                      <div className="flex flex-wrap items-start justify-between gap-3">
+                        <div>
+                          <p className="text-xs font-bold uppercase tracking-[0.16em] text-[#f97602]">{t.dca_updates.dca_vs_lump_sum}</p>
+                          <h3 className="mt-1 text-base font-bold text-zinc-900">{t.dca_updates.historical_comparison}</h3>
+                        </div>
+                        <span className="rounded-full border border-zinc-200 bg-zinc-50 px-3 py-1 text-xs font-semibold text-zinc-600">
+                          {t.dca_updates.illustrative_only}
+                        </span>
+                      </div>
+                      <div className="mt-4 grid gap-3 sm:grid-cols-3">
+                        <MetricPanel label={t.dca_updates.dca_value} value={formatCurrency(simulation.portfolioValue)} detail={formatBtc(simulation.totalBtc)} />
+                        <MetricPanel label={t.dca_updates.lump_sum_value} value={formatCurrency(lumpSumSimulation.portfolioValue)} detail={formatBtc(lumpSumSimulation.totalBtc)} />
+                        <MetricPanel
+                          label={t.dca_updates.difference}
+                          value={formatCurrency(simulation.portfolioValue - lumpSumSimulation.portfolioValue)}
+                          detail={simulation.portfolioValue >= lumpSumSimulation.portfolioValue ? t.dca_updates.dca_ahead : t.dca_updates.lump_sum_ahead}
+                        />
+                      </div>
+                    </Panel>
+                  )}
+                  <div className="grid gap-4 lg:grid-cols-2">
+                    <Panel>
+                      <h3 className="text-base font-bold text-zinc-900">{t.dca_updates.fee_sensitivity}</h3>
+                      <div className="mt-3 grid gap-2">
+                        {feeSensitivity.map(({ feePercent, result }) => (
+                          <div key={feePercent} className="grid grid-cols-[80px_1fr_1fr] items-center gap-2 rounded-lg border border-zinc-200 bg-zinc-50 px-3 py-2 text-xs">
+                            <span className="font-bold text-zinc-700">{feePercent}%</span>
+                            <span className="font-mono text-zinc-600">{formatBtc(result.totalBtc)}</span>
+                            <span className="text-right font-bold text-zinc-900">{formatCurrency(result.portfolioValue)}</span>
+                          </div>
+                        ))}
+                      </div>
+                    </Panel>
+                    <Panel>
+                      <h3 className="text-base font-bold text-zinc-900">{t.dca_updates.frequency_sensitivity}</h3>
+                      <div className="mt-3 grid gap-2">
+                        {frequencySensitivity.map(({ frequency, result }) => (
+                          <div key={frequency} className="grid grid-cols-[90px_1fr_1fr] items-center gap-2 rounded-lg border border-zinc-200 bg-zinc-50 px-3 py-2 text-xs">
+                            <span className="font-bold text-zinc-700">
+                              {frequency === 'daily' ? t.planner.freq_daily :
+                                frequency === 'weekly' ? t.planner.freq_weekly :
+                                frequency === 'biweekly' ? t.planner.freq_biweekly : t.planner.freq_monthly}
+                            </span>
+                            <span className="font-mono text-zinc-600">{formatBtc(result.totalBtc)}</span>
+                            <span className="text-right font-bold text-zinc-900">{formatCurrency(result.portfolioValue)}</span>
+                          </div>
+                        ))}
+                      </div>
+                    </Panel>
                   </div>
                   <Panel className="border-zinc-200 bg-white shadow-xs">
                     {/* Header with Title and Interactive Valuation Mode Toggle */}
@@ -2803,16 +3366,106 @@ export default function DcaExperience() {
               <button type="button" onClick={exportPurchases} disabled={!purchases.length} className="inline-flex min-h-11 items-center gap-2 rounded-xl border border-zinc-300 bg-white px-4 text-sm font-semibold text-zinc-700 shadow-xs hover:bg-zinc-50 disabled:opacity-40">
                 <Download className="h-4 w-4" aria-hidden="true" /> {t.dashboard.btn_export_csv}
               </button>
+              <label className="inline-flex min-h-11 cursor-pointer items-center gap-2 rounded-xl border border-zinc-300 bg-white px-4 text-sm font-semibold text-zinc-700 shadow-xs hover:bg-zinc-50">
+                <Plus className="h-4 w-4" aria-hidden="true" />
+                {t.dca_updates.import_csv}
+                <input type="file" accept=".csv,text/csv" className="hidden" onChange={(event) => void importPurchases(event)} />
+              </label>
             </div>
           </div>
           <div className="grid gap-3 sm:grid-cols-2 xl:grid-cols-5">
             <MetricPanel label={t.dashboard.metric_recorded_spending} value={formatCurrency(purchaseStats.totalSpent)} detail={t.dashboard.metric_recorded_spending_detail} />
-            <MetricPanel label={t.dashboard.metric_manual_btc} value={formatBtc(purchaseStats.totalBtc)} />
+            <MetricPanel label={t.dashboard.metric_manual_btc} value={satsOnly ? `${Math.round(purchaseStats.totalBtc * 100_000_000).toLocaleString()} sats` : formatBtc(purchaseStats.totalBtc)} />
             <MetricPanel label={t.dashboard.metric_current_value} value={market ? formatCurrency(purchaseStats.value) : 'Unavailable'} />
             <MetricPanel label={t.dashboard.metric_avg_cost} value={purchaseStats.averagePrice ? formatCurrency(purchaseStats.averagePrice) : '—'} />
             <MetricPanel label={t.dashboard.metric_difference} value={formatCurrency(purchaseStats.profitLoss)} detail={t.dashboard.metric_difference_detail.replace('{fees}', formatCurrency(purchaseStats.totalFees))} />
           </div>
+          {csvPreview.length > 0 && (
+            <Panel className="border-orange-200 bg-orange-50/40">
+              <div className="flex flex-wrap items-start justify-between gap-3">
+                <div>
+                  <h3 className="font-semibold text-zinc-900">{t.dca_updates.csv_preview_title}</h3>
+                  <p className="mt-1 text-xs text-zinc-500">{t.dca_updates.records_ready.replace('{n}', String(csvPreview.length))}</p>
+                </div>
+                <div className="flex flex-wrap gap-2">
+                  <select
+                    className="min-h-9 rounded-lg border border-zinc-300 bg-white px-3 text-xs font-semibold text-zinc-700"
+                    value={csvPreviewPlanId}
+                    onChange={(event) => setCsvPreviewPlanId(event.target.value)}
+                  >
+                    <option value="">Main portfolio</option>
+                    {plans.map((plan) => <option key={plan.id} value={plan.id}>{plan.name}</option>)}
+                  </select>
+                  <button type="button" onClick={() => void confirmCsvImport()} disabled={saving} className="min-h-9 rounded-lg bg-[#f97602] px-3 text-xs font-bold text-white disabled:opacity-50">
+                    {t.dca_updates.import_confirm.replace('{n}', String(csvPreview.length))}
+                  </button>
+                  <button type="button" onClick={() => setCsvPreview([])} className="min-h-9 rounded-lg border border-zinc-300 bg-white px-3 text-xs font-semibold text-zinc-700">
+                    {t.dca_updates.clear_selection}
+                  </button>
+                </div>
+              </div>
+              <div className="mt-3 max-h-40 space-y-2 overflow-y-auto">
+                {csvPreview.map((purchase) => (
+                  <div key={purchase.id} className="grid grid-cols-2 gap-2 rounded-lg border border-zinc-200 bg-white px-3 py-2 text-xs sm:grid-cols-4">
+                    <span>{formatDate(purchase.purchaseDate)}</span>
+                    <span>{formatCurrency(purchase.amountUsd)}</span>
+                    <span className="font-mono">{purchase.btcReceived.toFixed(8)} BTC</span>
+                    <span className="text-zinc-500">{formatCurrency(purchase.btcPrice, 0)}</span>
+                  </div>
+                ))}
+              </div>
+            </Panel>
+          )}
           {!market && <MarketError message={marketError || t.common.market_unavailable} onRetry={() => void loadMarket('180')} />}
+
+          <div className="flex flex-wrap items-center justify-between gap-3">
+            <div className="inline-flex rounded-lg border border-zinc-200 bg-zinc-50 p-1 text-xs">
+              <button type="button" onClick={() => setSatsOnly(false)} className={cn("rounded-md px-3 py-1.5 font-semibold", !satsOnly ? "bg-white text-zinc-900 shadow-xs" : "text-zinc-500")}>
+                {t.dca_updates.show_btc}
+              </button>
+              <button type="button" onClick={() => setSatsOnly(true)} className={cn("rounded-md px-3 py-1.5 font-semibold", satsOnly ? "bg-white text-zinc-900 shadow-xs" : "text-zinc-500")}>
+                {t.dca_updates.show_sats}
+              </button>
+            </div>
+            {holdingsBySource.length > 0 && (
+              <div className="flex flex-wrap items-center gap-2 text-xs">
+                <span className="font-bold text-zinc-600">{t.dca_updates.holdings_by_source}</span>
+                {holdingsBySource.map(({ source, btc }) => (
+                  <span key={source} className="rounded-full border border-zinc-200 bg-white px-2.5 py-1 font-semibold text-zinc-700">
+                    {purchaseSourceLabel(source)}: {satsOnly ? `${Math.round(btc * 100_000_000).toLocaleString()} sats` : formatBtc(btc)}
+                  </span>
+                ))}
+              </div>
+            )}
+          </div>
+
+          <div className="grid gap-3 md:grid-cols-2">
+            <Panel>
+              <p className="text-xs font-bold uppercase tracking-[0.14em] text-zinc-500">{t.dca_updates.unrealized_gain_loss}</p>
+              <p className={cn("mt-2 text-2xl font-black", purchaseStats.profitLoss >= 0 ? "text-emerald-600" : "text-red-600")}>
+                {purchaseStats.profitLoss >= 0 ? '+' : ''}{formatCurrency(purchaseStats.profitLoss)}
+              </p>
+            </Panel>
+            <Panel>
+              <p className="text-xs font-bold uppercase tracking-[0.14em] text-zinc-500">{t.dca_updates.cost_basis_lots}</p>
+              <div className="mt-2 max-h-28 space-y-1 overflow-y-auto">
+                {[...portfolioPurchases]
+                  .sort((a, b) => a.purchaseDate.localeCompare(b.purchaseDate))
+                  .slice(-6)
+                  .map((purchase) => (
+                    <div key={purchase.id} className="flex items-center justify-between gap-3 text-xs">
+                      <span className="text-zinc-500">{formatDate(purchase.purchaseDate)}</span>
+                      <span className="font-mono font-semibold text-zinc-800">
+                        {satsOnly
+                          ? `${Math.round(purchase.btcReceived * 100_000_000).toLocaleString()} sats`
+                          : `${purchase.btcReceived.toFixed(8)} BTC`}
+                      </span>
+                      <span className="font-bold text-zinc-900">{formatCurrency((purchase.amountUsd + purchase.feesUsd) / purchase.btcReceived, 0)}/BTC</span>
+                    </div>
+                  ))}
+              </div>
+            </Panel>
+          </div>
 
           <div className="grid items-start gap-5 xl:grid-cols-[minmax(0,0.8fr)_minmax(0,1.2fr)]">
             <div ref={purchaseFormRef} className="scroll-mt-6">
@@ -2924,6 +3577,18 @@ export default function DcaExperience() {
                 <Field label={t.dashboard.form_txid}>
                   <input className={inputClass} maxLength={200} value={purchaseTxid} onChange={(event) => setPurchaseTxid(event.target.value)} />
                 </Field>
+                <Field label={t.dca_updates.source_label}>
+                  <select
+                    className={inputClass}
+                    value={purchaseSource}
+                    onChange={(event) => setPurchaseSource(event.target.value as DcaPurchase['source'])}
+                  >
+                    <option value="manual">{t.dca_updates.source_manual}</option>
+                    <option value="exchange">{t.dca_updates.source_exchange}</option>
+                    <option value="withdrawal">{t.dca_updates.source_withdrawal}</option>
+                    <option value="csv_import">{t.dca_updates.source_csv}</option>
+                  </select>
+                </Field>
                 {wallets.length > 0 && (
                   <Field
                     label={t.dashboard.form_wallet_question}
@@ -2973,13 +3638,82 @@ export default function DcaExperience() {
               />
 
               <Panel>
-                <div className="mb-4 flex items-center justify-between gap-3">
+                <div className="mb-4 flex flex-wrap items-end justify-between gap-3">
                   <div>
                     <h3 className="font-semibold text-zinc-900">{t.dashboard.records_title}</h3>
                     <p className="mt-1 text-xs text-zinc-500">{t.dashboard.records_manual.replace('{n}', String(portfolioPurchases.length))}</p>
                   </div>
-                  <LockKeyhole className="h-4 w-4 text-cyan-600" aria-hidden="true" />
+                  <div className="flex flex-wrap gap-2">
+                    <input
+                      className="min-h-9 w-40 rounded-lg border border-zinc-300 bg-white px-3 text-xs text-zinc-900 outline-none focus:border-[#f97602]"
+                      value={purchaseSearch}
+                      onChange={(event) => setPurchaseSearch(event.target.value)}
+                      placeholder={t.dca_updates.search_records}
+                    />
+                    <select
+                      className="min-h-9 rounded-lg border border-zinc-300 bg-white px-2 text-xs font-semibold text-zinc-700 outline-none"
+                      value={purchaseSourceFilter}
+                      onChange={(event) => setPurchaseSourceFilter(event.target.value as 'all' | DcaPurchase['source'])}
+                      aria-label="Filter purchase source"
+                    >
+                      <option value="all">{t.dca_updates.all_sources}</option>
+                      <option value="manual">{t.dca_updates.source_manual}</option>
+                      <option value="exchange">{t.dca_updates.source_exchange}</option>
+                      <option value="withdrawal">{t.dca_updates.source_withdrawal}</option>
+                      <option value="csv_import">{t.dca_updates.source_csv}</option>
+                    </select>
+                    <select
+                      className="min-h-9 rounded-lg border border-zinc-300 bg-white px-2 text-xs font-semibold text-zinc-700 outline-none"
+                      value={purchaseWalletFilter}
+                      onChange={(event) => setPurchaseWalletFilter(event.target.value)}
+                      aria-label="Filter by wallet"
+                    >
+                      <option value="all">{t.dca_updates.all_wallets}</option>
+                      <option value="none">{t.dashboard.form_no_wallet}</option>
+                      {wallets.map((wallet) => (
+                        <option key={wallet.id} value={wallet.id}>{wallet.label}</option>
+                      ))}
+                    </select>
+                    <input
+                      aria-label={t.dca_updates.filter_from}
+                      type="date"
+                      className="min-h-9 rounded-lg border border-zinc-300 bg-white px-2 text-xs text-zinc-700"
+                      value={purchaseDateFrom}
+                      onChange={(event) => setPurchaseDateFrom(event.target.value)}
+                    />
+                    <input
+                      aria-label={t.dca_updates.filter_to}
+                      type="date"
+                      min={purchaseDateFrom || undefined}
+                      className="min-h-9 rounded-lg border border-zinc-300 bg-white px-2 text-xs text-zinc-700"
+                      value={purchaseDateTo}
+                      onChange={(event) => setPurchaseDateTo(event.target.value)}
+                    />
+                  </div>
                 </div>
+                {selectedPurchaseIds.size > 0 && (
+                  <div className="mb-3 flex flex-wrap items-center gap-2 rounded-xl border border-orange-200 bg-orange-50 p-3 text-xs">
+                    <span className="font-bold text-orange-800">
+                      {t.dca_updates.selected.replace('{n}', String(selectedPurchaseIds.size))}
+                    </span>
+                    <select
+                      className="min-h-9 rounded-lg border border-orange-200 bg-white px-2 text-xs font-semibold text-zinc-700"
+                      value={bulkSource}
+                      onChange={(event) => setBulkSource(event.target.value as DcaPurchase['source'])}
+                    >
+                      <option value="manual">{t.dca_updates.source_manual}</option>
+                      <option value="exchange">{t.dca_updates.source_exchange}</option>
+                      <option value="withdrawal">{t.dca_updates.source_withdrawal}</option>
+                      <option value="csv_import">{t.dca_updates.source_csv}</option>
+                    </select>
+                    <button type="button" onClick={() => void applyBulkSource()} disabled={saving} className="min-h-9 rounded-lg bg-[#f97602] px-3 font-bold text-white disabled:opacity-50">
+                      {t.dca_updates.apply_to_selected}
+                    </button>
+                    <button type="button" onClick={() => setSelectedPurchaseIds(new Set())} className="min-h-9 rounded-lg border border-zinc-300 bg-white px-3 font-semibold text-zinc-700">
+                      {t.dca_updates.clear_selection}
+                    </button>
+                  </div>
+                )}
                 {portfolioPurchases.length === 0 ? (
                   <p className="rounded-xl border border-dashed border-zinc-300 bg-zinc-50/50 p-4 text-sm text-zinc-500">
                     {purchases.length === 0 ? t.dashboard.records_empty_all : t.dashboard.records_empty_portfolio}
@@ -3001,6 +3735,20 @@ export default function DcaExperience() {
                           <div className="flex flex-wrap items-start justify-between gap-3">
                             <div>
                               <div className="flex items-center gap-2">
+                                <input
+                                  type="checkbox"
+                                  checked={selectedPurchaseIds.has(purchase.id)}
+                                  onChange={(event) => {
+                                    setSelectedPurchaseIds((current) => {
+                                      const next = new Set(current);
+                                      if (event.target.checked) next.add(purchase.id);
+                                      else next.delete(purchase.id);
+                                      return next;
+                                    });
+                                  }}
+                                  aria-label={`Select purchase from ${purchase.purchaseDate}`}
+                                  className="h-4 w-4 accent-[#f97602]"
+                                />
                                 <h4 className="font-semibold text-zinc-900">{formatDate(purchase.purchaseDate)}</h4>
                                 {isCurrentEditing && (
                                   <span className="inline-flex items-center gap-1 rounded-full bg-[#f97602] px-2 py-0.5 text-[10px] font-bold text-white uppercase tracking-wider animate-pulse">
@@ -3010,8 +3758,31 @@ export default function DcaExperience() {
                               </div>
                               <p className="mt-1 text-xs font-medium text-[#f97602]">{portfolioLabel(purchase.planId)}</p>
                               <p className="mt-1 text-sm text-zinc-700">{formatCurrency(purchase.amountUsd)} · {purchase.btcReceived.toFixed(8)} BTC</p>
+                              <p className="mt-1 text-[11px] font-semibold text-zinc-500">
+                                {t.dca_updates.source_label}: {
+                                  purchase.source === 'exchange' ? t.dca_updates.source_exchange :
+                                  purchase.source === 'withdrawal' ? t.dca_updates.source_withdrawal :
+                                  purchase.source === 'csv_import' ? t.dca_updates.source_csv :
+                                  t.dca_updates.source_manual
+                                }
+                              </p>
                               <p className="mt-1 text-xs text-zinc-500">{t.dashboard.record_price} {formatCurrency(purchase.btcPrice)} · {t.dashboard.record_fees} {formatCurrency(purchase.feesUsd)}</p>
-                              {purchase.transactionId && <p className="mt-1 break-all text-xs text-zinc-400">{t.dashboard.record_id} {purchase.transactionId}</p>}
+                              {purchase.transactionId && (
+                                <p className="mt-1 break-all text-xs text-zinc-400">
+                                  {t.dashboard.record_id} {purchase.transactionId}
+                                  {' '}
+                                  { /^[a-fA-F0-9]{64}$/.test(purchase.transactionId) && (
+                                    <a
+                                      href={`https://mempool.space/tx/${purchase.transactionId}`}
+                                      target="_blank"
+                                      rel="noopener noreferrer"
+                                      className="font-semibold text-[#f97602] hover:underline"
+                                    >
+                                      {t.dca_updates.tx_explorer}
+                                    </a>
+                                  )}
+                                </p>
+                              )}
                             </div>
                             <div className="flex gap-1">
                               <IconButton
