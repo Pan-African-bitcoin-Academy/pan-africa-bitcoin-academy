@@ -1,404 +1,575 @@
 "use client";
 
-import { useState } from "react";
+import { useCallback, useEffect, useState } from "react";
+import type {
+  BiasChangeEntry,
+  BiasDirection,
+  BiasHistoryEntry,
+  DataQualityReport,
+  DealingRange,
+  DirectionalBiasResult,
+  LiquidityPool,
+  LiquiditySweep,
+  MacroSnapshot,
+  MarketQuote,
+  SessionAnalysis,
+  TimeframeAnalysis,
+  ValidationMetrics,
+} from "@/lib/johnyohannes/types";
 
-type Bias = "NEUTRAL" | "BULLISH" | "BEARISH";
-type FieldKey =
-  | "date"
-  | "price"
-  | "monthly"
-  | "weekly"
-  | "daily"
-  | "structure"
-  | "displacement"
-  | "pdArrays"
-  | "buyLiquidity"
-  | "sellLiquidity"
-  | "sweeps"
-  | "drawOnLiquidity"
-  | "rangeHigh"
-  | "rangeLow"
-  | "currentPrice"
-  | "premiumDiscount"
-  | "fourHour"
-  | "oneHour"
-  | "fifteenMinute"
-  | "sessions"
-  | "dxy"
-  | "yields"
-  | "fed"
-  | "economicCalendar"
-  | "fundamentals"
-  | "bullishConfirmation"
-  | "bullishTarget"
-  | "bullishInvalidation"
-  | "bearishConfirmation"
-  | "bearishTarget"
-  | "bearishInvalidation"
-  | "mainReason"
-  | "waitFor";
-
-type ReportFields = Record<FieldKey, string>;
-
-const initialFields: ReportFields = {
-  date: "",
-  price: "",
-  monthly: "",
-  weekly: "",
-  daily: "",
-  structure: "",
-  displacement: "",
-  pdArrays: "",
-  buyLiquidity: "",
-  sellLiquidity: "",
-  sweeps: "",
-  drawOnLiquidity: "",
-  rangeHigh: "",
-  rangeLow: "",
-  currentPrice: "",
-  premiumDiscount: "",
-  fourHour: "",
-  oneHour: "",
-  fifteenMinute: "",
-  sessions: "",
-  dxy: "",
-  yields: "",
-  fed: "",
-  economicCalendar: "",
-  fundamentals: "",
-  bullishConfirmation: "",
-  bullishTarget: "",
-  bullishInvalidation: "",
-  bearishConfirmation: "",
-  bearishTarget: "",
-  bearishInvalidation: "",
-  mainReason: "",
-  waitFor: "",
-};
-
-const inputClass =
-  "mt-2 w-full rounded-xl border border-white/10 bg-[#0b111b] px-3.5 py-3 text-sm text-slate-100 outline-none transition placeholder:text-slate-600 focus:border-amber-400/60 focus:ring-2 focus:ring-amber-400/10";
-
-function Field({
-  id,
-  label,
-  value,
-  onChange,
-  multiline = false,
-  placeholder = "Add verified observations…",
-}: {
-  id: FieldKey;
-  label: string;
-  value: string;
-  onChange: (id: FieldKey, value: string) => void;
-  multiline?: boolean;
-  placeholder?: string;
-}) {
-  return (
-    <label htmlFor={id} className="block text-sm font-medium text-slate-300">
-      {label}
-      {multiline ? (
-        <textarea
-          id={id}
-          value={value}
-          onChange={(event) => onChange(id, event.target.value)}
-          placeholder={placeholder}
-          rows={3}
-          className={`${inputClass} resize-y`}
-        />
-      ) : (
-        <input
-          id={id}
-          value={value}
-          onChange={(event) => onChange(id, event.target.value)}
-          placeholder={placeholder}
-          className={inputClass}
-        />
-      )}
-    </label>
-  );
+interface AnalysisResponse {
+  status: "LIVE" | "DATA_UNAVAILABLE";
+  provider?: string;
+  error?: string;
+  quote?: MarketQuote;
+  quality?: DataQualityReport;
+  bias?: DirectionalBiasResult;
+  timeframes?: TimeframeAnalysis[];
+  liquidity?: {
+    pools: LiquidityPool[];
+    sweeps: LiquiditySweep[];
+    nearestBsl: LiquidityPool | null;
+    nearestSsl: LiquidityPool | null;
+  };
+  primaryDealingRange?: DealingRange | null;
+  sessions?: SessionAnalysis;
+  macro?: MacroSnapshot;
 }
 
-function Section({
-  number,
-  title,
-  description,
-  children,
-}: {
-  number: string;
-  title: string;
-  description?: string;
-  children: React.ReactNode;
-}) {
-  return (
-    <section className="rounded-2xl border border-white/10 bg-[#111821]/90 p-5 shadow-xl shadow-black/10 sm:p-6">
-      <div className="mb-5 flex items-start gap-3">
-        <span className="flex h-8 w-8 shrink-0 items-center justify-center rounded-lg border border-amber-300/20 bg-amber-300/10 text-xs font-bold text-amber-200">
-          {number}
-        </span>
-        <div>
-          <h2 className="text-lg font-semibold text-white">{title}</h2>
-          {description && <p className="mt-1 text-sm leading-6 text-slate-400">{description}</p>}
-        </div>
-      </div>
-      <div className="grid gap-4 sm:grid-cols-2">{children}</div>
-    </section>
-  );
+interface HistoryResponse {
+  reports: BiasHistoryEntry[];
+  changes: BiasChangeEntry[];
+  metrics: ValidationMetrics;
+  dbAvailable: boolean;
 }
 
-function reportText(fields: ReportFields, bias: Bias, confidence: string, equilibrium: string) {
-  const value = (key: FieldKey) => fields[key].trim() || "Not entered";
+function biasBadgeClass(bias: BiasDirection) {
+  if (bias === "BULLISH") {
+    return "border-emerald-400/30 bg-emerald-400/15 text-emerald-200";
+  }
+  if (bias === "BEARISH") {
+    return "border-rose-400/30 bg-rose-400/15 text-rose-200";
+  }
+  return "border-amber-300/30 bg-amber-300/15 text-amber-200";
+}
 
-  return [
-    "GOLD (XAUUSD) DAILY BIAS REPORT",
-    `Date / data timestamp: ${value("date")}`,
-    `Current price: ${value("price")}`,
-    `Primary bias: ${bias}`,
-    `Confidence: ${confidence}`,
-    "",
-    "HIGHER-TIMEFRAME DIRECTION",
-    `Monthly: ${value("monthly")}`,
-    `Weekly: ${value("weekly")}`,
-    `Daily: ${value("daily")}`,
-    "",
-    "INSTITUTIONAL MARKET STRUCTURE",
-    `Structure / MSS / BOS / CISD: ${value("structure")}`,
-    `Displacement: ${value("displacement")}`,
-    `Important PD arrays: ${value("pdArrays")}`,
-    "",
-    "LIQUIDITY",
-    `Buy-side liquidity: ${value("buyLiquidity")}`,
-    `Sell-side liquidity: ${value("sellLiquidity")}`,
-    `Liquidity swept: ${value("sweeps")}`,
-    `Next draw on liquidity: ${value("drawOnLiquidity")}`,
-    "",
-    "PREMIUM / DISCOUNT",
-    `Dealing range high / low: ${value("rangeHigh")} / ${value("rangeLow")}`,
-    `Equilibrium: ${equilibrium || "Unavailable; enter a valid range"}`,
-    `Current price / positioning: ${value("currentPrice")} / ${value("premiumDiscount")}`,
-    "",
-    "INTRADAY EXPECTATION",
-    `4H: ${value("fourHour")}`,
-    `1H: ${value("oneHour")}`,
-    `15M: ${value("fifteenMinute")}`,
-    `Sessions (EAT, UTC+3): ${value("sessions")}`,
-    "",
-    "MACROECONOMIC ENVIRONMENT",
-    `DXY: ${value("dxy")}`,
-    `US yields / real yields: ${value("yields")}`,
-    `Federal Reserve: ${value("fed")}`,
-    `Economic calendar: ${value("economicCalendar")}`,
-    `Gold fundamentals: ${value("fundamentals")}`,
-    "",
-    "BULLISH SCENARIO",
-    `Confirmation: ${value("bullishConfirmation")}`,
-    `Target: ${value("bullishTarget")}`,
-    `Invalidation: ${value("bullishInvalidation")}`,
-    "",
-    "BEARISH SCENARIO",
-    `Confirmation: ${value("bearishConfirmation")}`,
-    `Target: ${value("bearishTarget")}`,
-    `Invalidation: ${value("bearishInvalidation")}`,
-    "",
-    "FINAL CONCLUSION",
-    `Directional bias: ${bias}`,
-    `Main reason: ${value("mainReason")}`,
-    `What to wait for: ${value("waitFor")}`,
-    "",
-    "Note: This report is manually entered. Verify data and timestamps independently; it is not a trade recommendation.",
-  ].join("\n");
+function fmtPrice(value: number | null | undefined, digits = 2) {
+  if (value === null || value === undefined || !Number.isFinite(value)) return "—";
+  return value.toLocaleString(undefined, {
+    minimumFractionDigits: digits,
+    maximumFractionDigits: digits,
+  });
 }
 
 export function JohnyohannesWorkbench() {
-  const [fields, setFields] = useState<ReportFields>(initialFields);
-  const [bias, setBias] = useState<Bias>("NEUTRAL");
-  const [confidence, setConfidence] = useState("Low");
+  const [analysis, setAnalysis] = useState<AnalysisResponse | null>(null);
+  const [history, setHistory] = useState<HistoryResponse | null>(null);
+  const [loading, setLoading] = useState(true);
+  const [autoRefresh, setAutoRefresh] = useState(true);
   const [copyStatus, setCopyStatus] = useState("");
+  const [activeTab, setActiveTab] = useState<"DASHBOARD" | "REPORT" | "HISTORY">("DASHBOARD");
 
-  const updateField = (id: FieldKey, value: string) => {
-    setFields((current) => ({ ...current, [id]: value }));
-    setCopyStatus("");
-  };
+  const loadAll = useCallback(async () => {
+    try {
+      const [analysisRes, historyRes] = await Promise.all([
+        fetch("/api/johnyohannes/analysis", { cache: "no-store" }),
+        fetch("/api/johnyohannes/history", { cache: "no-store" }),
+      ]);
+      const analysisJson = (await analysisRes.json()) as AnalysisResponse;
+      setAnalysis(analysisJson);
+      if (historyRes.ok) {
+        const historyJson = (await historyRes.json()) as HistoryResponse;
+        setHistory(historyJson);
+      }
+    } catch {
+      setAnalysis({
+        status: "DATA_UNAVAILABLE",
+        error: "Failed to reach /api/johnyohannes/analysis.",
+      });
+    } finally {
+      setLoading(false);
+    }
+  }, []);
 
-  const high = Number(fields.rangeHigh);
-  const low = Number(fields.rangeLow);
-  const equilibrium =
-    fields.rangeHigh.trim() &&
-    fields.rangeLow.trim() &&
-    Number.isFinite(high) &&
-    Number.isFinite(low) &&
-    high >= low
-      ? ((high + low) / 2).toLocaleString(undefined, { maximumFractionDigits: 4 })
-      : "";
+  useEffect(() => {
+    void loadAll();
+  }, [loadAll]);
+
+  useEffect(() => {
+    if (!autoRefresh) return;
+    const timer = setInterval(() => {
+      void loadAll();
+    }, 15_000);
+    return () => clearInterval(timer);
+  }, [autoRefresh, loadAll]);
 
   const copyReport = async () => {
+    if (!analysis?.bias?.formattedReport) return;
     try {
-      await navigator.clipboard.writeText(reportText(fields, bias, confidence, equilibrium));
-      setCopyStatus("Report copied.");
+      await navigator.clipboard.writeText(analysis.bias.formattedReport);
+      setCopyStatus("Daily Bias Report copied.");
     } catch {
-      setCopyStatus("Could not copy the report. Check clipboard permissions and try again.");
+      setCopyStatus("Clipboard permission denied.");
     }
   };
 
+  const bias = analysis?.bias;
+  const quote = analysis?.quote;
+  const quality = analysis?.quality;
+  const macro = analysis?.macro;
+  const sessions = analysis?.sessions;
+  const dealingRange = analysis?.primaryDealingRange;
+
   return (
-    <div className="min-h-screen bg-[#080c12] px-4 py-10 text-slate-100 sm:px-6 lg:py-14">
-      <div className="mx-auto max-w-6xl">
-        <header className="mb-8 rounded-3xl border border-amber-300/15 bg-[radial-gradient(ellipse_at_top_right,_rgba(245,158,11,0.12),_transparent_45%),linear-gradient(135deg,_#141b25,_#0d121a)] p-6 sm:p-9">
-          <div className="flex flex-wrap items-center justify-between gap-4">
+    <div className="min-h-screen bg-[#080c12] px-4 py-8 text-slate-100 sm:px-6 lg:py-10">
+      <div className="mx-auto max-w-7xl space-y-6">
+        {/* Header & Controls */}
+        <header className="rounded-3xl border border-amber-300/15 bg-[radial-gradient(ellipse_at_top_right,_rgba(245,158,11,0.14),_transparent_45%),linear-gradient(135deg,_#141b25,_#0d121a)] p-6 sm:p-8">
+          <div className="flex flex-wrap items-start justify-between gap-4">
             <div>
               <p className="text-xs font-semibold uppercase tracking-[0.24em] text-amber-200/80">
-                Standalone market workspace
+                Institutional Market Intelligence · Non-Execution
               </p>
-              <h1 className="mt-3 text-3xl font-bold tracking-tight text-white sm:text-4xl">
-                Johnyohannes
+              <h1 className="mt-2 text-3xl font-bold tracking-tight text-white sm:text-4xl">
+                GOLD (XAUUSD) · ICT Bias System
               </h1>
-              <p className="mt-2 text-base text-slate-300">ICT Gold (XAUUSD) daily bias workbench</p>
+              <p className="mt-1 text-sm text-slate-300">
+                Multi-timeframe market structure, liquidity engineering, PD arrays, sessions (EAT UTC+3) & macro alignment
+              </p>
             </div>
-            <span className="rounded-full border border-slate-600/70 bg-slate-900/70 px-3 py-1.5 text-xs font-medium text-slate-300">
-              Manual analysis · EAT (UTC+3)
-            </span>
+
+            <div className="flex flex-wrap items-center gap-2.5">
+              <button
+                type="button"
+                onClick={() => setAutoRefresh((v) => !v)}
+                className={`rounded-xl border px-3.5 py-2 text-xs font-semibold transition ${
+                  autoRefresh
+                    ? "border-emerald-400/30 bg-emerald-400/10 text-emerald-200"
+                    : "border-white/10 bg-slate-900/70 text-slate-300"
+                }`}
+              >
+                Auto-Refresh (15s): {autoRefresh ? "ON" : "OFF"}
+              </button>
+              <button
+                type="button"
+                onClick={() => {
+                  setLoading(true);
+                  void loadAll();
+                }}
+                className="rounded-xl border border-amber-300/30 bg-amber-300/15 px-3.5 py-2 text-xs font-semibold text-amber-100 transition hover:bg-amber-300/25"
+              >
+                {loading ? "Analyzing…" : "Refresh Now"}
+              </button>
+              {bias && (
+                <button
+                  type="button"
+                  onClick={copyReport}
+                  className="rounded-xl bg-amber-300 px-3.5 py-2 text-xs font-bold text-slate-950 transition hover:bg-amber-200"
+                >
+                  Copy Daily Report
+                </button>
+              )}
+            </div>
           </div>
-          <div className="mt-6 rounded-xl border border-amber-300/20 bg-amber-300/[0.06] px-4 py-3 text-sm leading-6 text-amber-100/90">
-            No live market or macroeconomic feed is connected. Enter only data you have verified,
-            include its timestamp, and leave unknown levels blank. This workspace does not generate
-            trade signals.
+
+          {copyStatus && <p className="mt-3 text-xs text-amber-200">{copyStatus}</p>}
+
+          {/* Navigation Tabs */}
+          <div className="mt-6 flex flex-wrap gap-2 border-t border-white/10 pt-4">
+            {(["DASHBOARD", "REPORT", "HISTORY"] as const).map((tab) => (
+              <button
+                key={tab}
+                type="button"
+                onClick={() => setActiveTab(tab)}
+                className={`rounded-lg px-3.5 py-1.5 text-xs font-semibold transition ${
+                  activeTab === tab
+                    ? "bg-white/15 text-white"
+                    : "text-slate-400 hover:bg-white/5 hover:text-slate-200"
+                }`}
+              >
+                {tab === "DASHBOARD"
+                  ? "Live Intelligence Dashboard"
+                  : tab === "REPORT"
+                    ? "Structured Daily Report"
+                    : "Bias History & Validation"}
+              </button>
+            ))}
           </div>
         </header>
 
-        <div className="grid gap-5 lg:grid-cols-[minmax(0,1.5fr)_minmax(280px,0.8fr)]">
-          <div className="space-y-5">
-            <Section number="01" title="Market snapshot" description="Record the source and timestamp with every quote.">
-              <Field
-                id="date"
-                label="Data timestamp and source"
-                value={fields.date}
-                onChange={updateField}
-                placeholder="e.g. 2026-12-31 14:30 EAT · provider"
-              />
-              <Field
-                id="price"
-                label="Verified XAUUSD price"
-                value={fields.price}
-                onChange={updateField}
-                placeholder="No live price loaded"
-              />
-            </Section>
+        {/* DATA UNAVAILABLE Banner */}
+        {!loading && analysis?.status === "DATA_UNAVAILABLE" && (
+          <section className="rounded-2xl border border-rose-400/30 bg-rose-950/30 p-6">
+            <div className="flex flex-wrap items-center justify-between gap-2">
+              <h2 className="text-lg font-bold text-rose-200">DATA UNAVAILABLE — Live XAUUSD Feed Not Connected</h2>
+              <span className="rounded-full border border-rose-400/30 bg-rose-400/10 px-3 py-1 text-xs font-semibold text-rose-200">
+                No Fake Prices Generated
+              </span>
+            </div>
+            <p className="mt-2 text-sm text-rose-100/90">{analysis.error}</p>
+            <p className="mt-3 text-xs text-slate-300">
+              Required environment variables for live XAUUSD candles & quotes: <code className="rounded bg-black/40 px-1.5 py-0.5">OANDA_API_TOKEN</code>,{" "}
+              <code className="rounded bg-black/40 px-1.5 py-0.5">OANDA_ACCOUNT_ID</code>,{" "}
+              <code className="rounded bg-black/40 px-1.5 py-0.5">OANDA_ENVIRONMENT</code> (<code className="rounded bg-black/40 px-1 px-1">practice</code> or <code className="rounded bg-black/40 px-1">live</code>).
+              Optional macro keys: <code className="rounded bg-black/40 px-1.5 py-0.5">TWELVEDATA_API_KEY</code> (DXY),{" "}
+              <code className="rounded bg-black/40 px-1.5 py-0.5">FRED_API_KEY</code> (US 2Y/10Y/TIPS),{" "}
+              <code className="rounded bg-black/40 px-1.5 py-0.5">FINNHUB_API_KEY</code> (Economic Calendar & News).
+            </p>
+          </section>
+        )}
 
-            <Section number="02" title="Higher-timeframe direction" description="Start with the monthly, weekly, and daily context before lower timeframes.">
-              <Field id="monthly" label="Monthly structure and draw" value={fields.monthly} onChange={updateField} multiline />
-              <Field id="weekly" label="Weekly structure, PWH / PWL" value={fields.weekly} onChange={updateField} multiline />
-              <Field id="daily" label="Daily structure, PDH / PDL" value={fields.daily} onChange={updateField} multiline />
-              <Field id="structure" label="BOS, MSS, CISD and swing structure" value={fields.structure} onChange={updateField} multiline />
-              <Field id="displacement" label="Displacement and retracement evidence" value={fields.displacement} onChange={updateField} multiline />
-              <Field id="pdArrays" label="Relevant PD arrays (range, timeframe, status)" value={fields.pdArrays} onChange={updateField} multiline />
-            </Section>
+        {activeTab === "DASHBOARD" && (
+          <>
+            {/* A. Main Directional Indicator */}
+            {bias && quote && quality && (
+              <section className="grid gap-4 lg:grid-cols-4">
+                <div className="rounded-2xl border border-white/10 bg-[#111821]/90 p-5 lg:col-span-2">
+                  <div className="flex flex-wrap items-center justify-between gap-3">
+                    <div>
+                      <p className="text-xs uppercase tracking-widest text-slate-400">Current XAUUSD Mid</p>
+                      <p className="mt-1 text-4xl font-bold tabular-nums text-white">
+                        ${fmtPrice(quote.mid)}
+                      </p>
+                      <p className="mt-1 text-xs text-slate-400 tabular-nums">
+                        Bid: ${fmtPrice(quote.bid)} · Ask: ${fmtPrice(quote.ask)} · Spread: {fmtPrice(quote.spread)}
+                      </p>
+                    </div>
+                    <div className="text-right">
+                      <span
+                        className={`inline-block rounded-xl border px-4 py-2 text-lg font-extrabold tracking-wide ${biasBadgeClass(bias.primaryBias)}`}
+                      >
+                        {bias.primaryBias}
+                      </span>
+                      <p className="mt-2 text-xs text-slate-300">
+                        Confidence: <strong className="text-white">{bias.confidence}</strong>
+                      </p>
+                    </div>
+                  </div>
+                  <div className="mt-4 flex flex-wrap gap-3 border-t border-white/10 pt-3 text-xs text-slate-400">
+                    <span>Provider: <strong className="text-slate-200">{quality.provider}</strong></span>
+                    <span>Feed: <strong className={quality.isRealtime ? "text-emerald-300" : "text-amber-300"}>{quality.isRealtime ? "Real-time" : "Delayed / Market Closed"}</strong></span>
+                    <span>Updated: <strong className="text-slate-200">{bias.timestampEat}</strong></span>
+                  </div>
+                  {quality.warnings.length > 0 && (
+                    <div className="mt-3 rounded-lg border border-amber-300/20 bg-amber-300/10 px-3 py-2 text-xs text-amber-200">
+                      {quality.warnings.join(" ")}
+                    </div>
+                  )}
+                </div>
 
-            <Section number="03" title="Liquidity and dealing range" description="Use actual highs, lows, sweeps, and price levels; do not infer missing data.">
-              <Field id="buyLiquidity" label="Buy-side liquidity (BSL)" value={fields.buyLiquidity} onChange={updateField} multiline />
-              <Field id="sellLiquidity" label="Sell-side liquidity (SSL)" value={fields.sellLiquidity} onChange={updateField} multiline />
-              <Field id="sweeps" label="Liquidity taken and reaction" value={fields.sweeps} onChange={updateField} multiline />
-              <Field id="drawOnLiquidity" label="Next draw on liquidity" value={fields.drawOnLiquidity} onChange={updateField} multiline />
-              <Field id="rangeHigh" label="Dealing-range high" value={fields.rangeHigh} onChange={updateField} placeholder="Numeric price" />
-              <Field id="rangeLow" label="Dealing-range low" value={fields.rangeLow} onChange={updateField} placeholder="Numeric price" />
-              <Field id="currentPrice" label="Current price used for range comparison" value={fields.currentPrice} onChange={updateField} placeholder="Numeric price" />
-              <Field id="premiumDiscount" label="Positioning and reasoning" value={fields.premiumDiscount} onChange={updateField} multiline />
-              <div className="rounded-xl border border-white/10 bg-[#0b111b] p-4 text-sm sm:col-span-2">
-                <span className="text-slate-400">Calculated equilibrium (50%): </span>
-                <span className="font-semibold tabular-nums text-amber-200">{equilibrium || "Enter valid numeric range high and low"}</span>
-              </div>
-            </Section>
+                {/* Next Likely Price Destination */}
+                <div className="rounded-2xl border border-white/10 bg-[#111821]/90 p-5">
+                  <p className="text-xs font-semibold uppercase tracking-widest text-amber-200/80">
+                    Next Draw on Liquidity
+                  </p>
+                  <p className="mt-2 text-2xl font-bold tabular-nums text-white">
+                    {bias.drawOnLiquidity.targetPrice ? `$${fmtPrice(bias.drawOnLiquidity.targetPrice)}` : "Balanced / Neutral"}
+                  </p>
+                  <p className="mt-1 text-xs text-slate-300">{bias.drawOnLiquidity.targetLabel}</p>
+                  <p className="mt-3 text-xs text-slate-400">
+                    Direction: <strong className="text-slate-200">{bias.drawOnLiquidity.direction}</strong> · Action:{" "}
+                    <strong className="text-amber-200">{bias.tradingCondition.replace(/_/g, " ")}</strong>
+                  </p>
+                  {bias.invalidationLevel && (
+                    <p className="mt-2 text-xs text-rose-300">
+                      Invalidation: ${fmtPrice(bias.invalidationLevel)}
+                    </p>
+                  )}
+                </div>
 
-            <Section number="04" title="Intraday and session context" description="Check session highs and lows against the same verified data source.">
-              <Field id="fourHour" label="4H structure" value={fields.fourHour} onChange={updateField} multiline />
-              <Field id="oneHour" label="1H structure" value={fields.oneHour} onChange={updateField} multiline />
-              <Field id="fifteenMinute" label="15M confirmation" value={fields.fifteenMinute} onChange={updateField} multiline />
-              <Field id="sessions" label="Asia, London, New York (EAT) and session sweeps" value={fields.sessions} onChange={updateField} multiline />
-            </Section>
+                {/* Dealing Range & Equilibrium */}
+                <div className="rounded-2xl border border-white/10 bg-[#111821]/90 p-5">
+                  <p className="text-xs font-semibold uppercase tracking-widest text-sky-200/80">
+                    Dealing Range ({dealingRange?.timeframe ?? "1D"})
+                  </p>
+                  {dealingRange ? (
+                    <>
+                      <p className="mt-2 text-2xl font-bold text-white">{dealingRange.zone}</p>
+                      <p className="mt-1 text-xs text-slate-300 tabular-nums">
+                        Equilibrium (50%): <strong>${fmtPrice(dealingRange.equilibrium)}</strong>
+                      </p>
+                      <p className="mt-1 text-xs text-slate-400 tabular-nums">
+                        Range: ${fmtPrice(dealingRange.rangeLow)} – ${fmtPrice(dealingRange.rangeHigh)} ({dealingRange.percentInRange}%)
+                      </p>
+                      <div className="mt-3 h-2 w-full overflow-hidden rounded-full bg-slate-800">
+                        <div
+                          className="h-full bg-amber-300"
+                          style={{ width: `${Math.min(100, Math.max(0, dealingRange.percentInRange))}%` }}
+                        />
+                      </div>
+                    </>
+                  ) : (
+                    <p className="mt-2 text-xs text-slate-400">Dealing range unavailable.</p>
+                  )}
+                </div>
+              </section>
+            )}
 
-            <Section number="05" title="Macro and fundamentals" description="Separate confirmed releases and events from expectations or speculation.">
-              <Field id="dxy" label="DXY direction and relevant levels" value={fields.dxy} onChange={updateField} multiline />
-              <Field id="yields" label="US 2Y / 10Y and real yields" value={fields.yields} onChange={updateField} multiline />
-              <Field id="fed" label="Federal Reserve and rate expectations" value={fields.fed} onChange={updateField} multiline />
-              <Field id="economicCalendar" label="Economic calendar: actual vs. forecast" value={fields.economicCalendar} onChange={updateField} multiline />
-              <Field id="fundamentals" label="Geopolitical, central-bank and physical-demand factors" value={fields.fundamentals} onChange={updateField} multiline />
-            </Section>
+            {/* F. Directional Explanation & G. Scenarios */}
+            {bias && (
+              <section className="grid gap-4 lg:grid-cols-3">
+                <div className="rounded-2xl border border-white/10 bg-[#111821]/90 p-5">
+                  <h2 className="text-sm font-bold uppercase tracking-wider text-amber-200">
+                    Why Gold is {bias.primaryBias}
+                  </h2>
+                  <ul className="mt-3 list-disc space-y-2 pl-5 text-sm text-slate-200">
+                    {bias.topReasons.length > 0 ? (
+                      bias.topReasons.map((r, i) => <li key={i}>{r}</li>)
+                    ) : (
+                      <li>Insufficient aligned evidence; keeping bias neutral.</li>
+                    )}
+                  </ul>
+                  {bias.conflicts.length > 0 && (
+                    <div className="mt-4 rounded-xl border border-amber-300/20 bg-amber-300/5 p-3 text-xs text-amber-200">
+                      <strong>Conflicts:</strong> {bias.conflicts.join(" ")}
+                    </div>
+                  )}
+                </div>
 
-            <Section number="06" title="Independent scenarios" description="Define confirmation, target, and invalidation for each scenario.">
-              <Field id="bullishConfirmation" label="Bullish confirmation" value={fields.bullishConfirmation} onChange={updateField} multiline />
-              <Field id="bullishTarget" label="Bullish liquidity target" value={fields.bullishTarget} onChange={updateField} multiline />
-              <Field id="bullishInvalidation" label="Bullish invalidation" value={fields.bullishInvalidation} onChange={updateField} multiline />
-              <Field id="bearishConfirmation" label="Bearish confirmation" value={fields.bearishConfirmation} onChange={updateField} multiline />
-              <Field id="bearishTarget" label="Bearish liquidity target" value={fields.bearishTarget} onChange={updateField} multiline />
-              <Field id="bearishInvalidation" label="Bearish invalidation" value={fields.bearishInvalidation} onChange={updateField} multiline />
-            </Section>
-          </div>
+                <div className="rounded-2xl border border-emerald-400/20 bg-emerald-950/15 p-5">
+                  <div className="flex items-center justify-between">
+                    <h2 className="text-sm font-bold uppercase tracking-wider text-emerald-300">
+                      Bullish Scenario
+                    </h2>
+                    <span className="text-xs text-emerald-200">{bias.bullishScenario.confidence}</span>
+                  </div>
+                  <dl className="mt-3 space-y-2 text-xs text-slate-300">
+                    <div><dt className="text-slate-400">Liquidity Swept:</dt><dd>{bias.bullishScenario.liquiditySwept}</dd></div>
+                    <div><dt className="text-slate-400">Key PD Array:</dt><dd>{bias.bullishScenario.keyPdArray}</dd></div>
+                    <div><dt className="text-slate-400">Confirmation:</dt><dd>{bias.bullishScenario.confirmationCondition}</dd></div>
+                    <div><dt className="text-slate-400">Target:</dt><dd className="text-emerald-200 font-semibold">{bias.bullishScenario.nextLiquidityTarget ? `$${fmtPrice(bias.bullishScenario.nextLiquidityTarget)} (${bias.bullishScenario.targetLabel})` : bias.bullishScenario.targetLabel}</dd></div>
+                    <div><dt className="text-slate-400">Invalidation:</dt><dd className="text-rose-300">{bias.bullishScenario.invalidationCondition}</dd></div>
+                  </dl>
+                </div>
 
-          <aside className="h-fit space-y-5 lg:sticky lg:top-6">
-            <section className="rounded-2xl border border-white/10 bg-[#111821]/90 p-5 shadow-xl shadow-black/10 sm:p-6">
-              <p className="text-xs font-semibold uppercase tracking-[0.2em] text-slate-400">Report conclusion</p>
-              <label htmlFor="bias" className="mt-5 block text-sm font-medium text-slate-300">
-                Primary directional bias
-                <select
-                  id="bias"
-                  value={bias}
-                  onChange={(event) => {
-                    const value = event.target.value;
-                    if (value === "NEUTRAL" || value === "BULLISH" || value === "BEARISH") {
-                      setBias(value);
-                    }
-                    setCopyStatus("");
-                  }}
-                  className={inputClass}
-                >
-                  <option value="NEUTRAL">Neutral — insufficient confirmation</option>
-                  <option value="BULLISH">Bullish</option>
-                  <option value="BEARISH">Bearish</option>
-                </select>
-              </label>
-              <label htmlFor="confidence" className="mt-4 block text-sm font-medium text-slate-300">
-                Evidence confidence (not a probability)
-                <select
-                  id="confidence"
-                  value={confidence}
-                  onChange={(event) => {
-                    setConfidence(event.target.value);
-                    setCopyStatus("");
-                  }}
-                  className={inputClass}
-                >
-                  <option>Low</option>
-                  <option>Medium</option>
-                  <option>High</option>
-                </select>
-              </label>
-              <div className="mt-4 space-y-4">
-                <Field id="mainReason" label="Main reason for the bias" value={fields.mainReason} onChange={updateField} multiline />
-                <Field id="waitFor" label="What must happen before acting?" value={fields.waitFor} onChange={updateField} multiline />
-              </div>
-              <button
-                type="button"
-                onClick={copyReport}
-                className="mt-5 w-full rounded-xl bg-amber-300 px-4 py-3 text-sm font-bold text-slate-950 transition hover:bg-amber-200 focus:outline-none focus:ring-2 focus:ring-amber-100 focus:ring-offset-2 focus:ring-offset-[#111821]"
-              >
-                Copy structured report
-              </button>
-              <p role="status" aria-live="polite" className="mt-3 min-h-5 text-sm text-slate-300">
-                {copyStatus}
-              </p>
+                <div className="rounded-2xl border border-rose-400/20 bg-rose-950/15 p-5">
+                  <div className="flex items-center justify-between">
+                    <h2 className="text-sm font-bold uppercase tracking-wider text-rose-300">
+                      Bearish Scenario
+                    </h2>
+                    <span className="text-xs text-rose-200">{bias.bearishScenario.confidence}</span>
+                  </div>
+                  <dl className="mt-3 space-y-2 text-xs text-slate-300">
+                    <div><dt className="text-slate-400">Liquidity Swept:</dt><dd>{bias.bearishScenario.liquiditySwept}</dd></div>
+                    <div><dt className="text-slate-400">Key PD Array:</dt><dd>{bias.bearishScenario.keyPdArray}</dd></div>
+                    <div><dt className="text-slate-400">Confirmation:</dt><dd>{bias.bearishScenario.confirmationCondition}</dd></div>
+                    <div><dt className="text-slate-400">Target:</dt><dd className="text-rose-200 font-semibold">{bias.bearishScenario.nextLiquidityTarget ? `$${fmtPrice(bias.bearishScenario.nextLiquidityTarget)} (${bias.bearishScenario.targetLabel})` : bias.bearishScenario.targetLabel}</dd></div>
+                    <div><dt className="text-slate-400">Invalidation:</dt><dd className="text-emerald-300">{bias.bearishScenario.invalidationCondition}</dd></div>
+                  </dl>
+                </div>
+              </section>
+            )}
+
+            {/* B. Multi-Timeframe Table & C. Liquidity Dashboard */}
+            {analysis?.timeframes && analysis?.liquidity && (
+              <section className="grid gap-4 lg:grid-cols-2">
+                <div className="rounded-2xl border border-white/10 bg-[#111821]/90 p-5">
+                  <h2 className="text-sm font-bold uppercase tracking-wider text-white">
+                    Multi-Timeframe Market Direction
+                  </h2>
+                  <div className="mt-4 overflow-x-auto">
+                    <table className="w-full text-left text-xs">
+                      <thead className="border-b border-white/10 text-slate-400">
+                        <tr>
+                          <th className="py-2 pr-3">TF</th>
+                          <th className="py-2 pr-3">Direction</th>
+                          <th className="py-2 pr-3">Structure</th>
+                          <th className="py-2">FVGs / OBs</th>
+                        </tr>
+                      </thead>
+                      <tbody className="divide-y divide-white/5">
+                        {analysis.timeframes.map((tf) => (
+                          <tr key={tf.timeframe}>
+                            <td className="py-2.5 pr-3 font-bold text-white">{tf.timeframe}</td>
+                            <td className="py-2.5 pr-3">
+                              <span className={`rounded border px-2 py-0.5 text-[11px] font-semibold ${biasBadgeClass(tf.direction)}`}>
+                                {tf.direction}
+                              </span>
+                            </td>
+                            <td className="py-2.5 pr-3 text-slate-300">{tf.structureLabel}</td>
+                            <td className="py-2.5 text-slate-400">
+                              {tf.fvgs.length} FVG · {tf.pdArrays.length} PD
+                            </td>
+                          </tr>
+                        ))}
+                      </tbody>
+                    </table>
+                  </div>
+                </div>
+
+                <div className="rounded-2xl border border-white/10 bg-[#111821]/90 p-5">
+                  <h2 className="text-sm font-bold uppercase tracking-wider text-white">
+                    Liquidity Pools & Recent Sweeps
+                  </h2>
+                  <div className="mt-4 grid gap-3 sm:grid-cols-2">
+                    <div className="rounded-xl border border-white/10 bg-[#0b111b] p-3 text-xs">
+                      <p className="text-slate-400">Nearest Untouched BSL</p>
+                      <p className="mt-1 text-base font-bold text-emerald-300 tabular-nums">
+                        {analysis.liquidity.nearestBsl ? `$${fmtPrice(analysis.liquidity.nearestBsl.price)}` : "None"}
+                      </p>
+                      <p className="text-slate-400">{analysis.liquidity.nearestBsl?.label ?? "—"}</p>
+                    </div>
+                    <div className="rounded-xl border border-white/10 bg-[#0b111b] p-3 text-xs">
+                      <p className="text-slate-400">Nearest Untouched SSL</p>
+                      <p className="mt-1 text-base font-bold text-rose-300 tabular-nums">
+                        {analysis.liquidity.nearestSsl ? `$${fmtPrice(analysis.liquidity.nearestSsl.price)}` : "None"}
+                      </p>
+                      <p className="text-slate-400">{analysis.liquidity.nearestSsl?.label ?? "—"}</p>
+                    </div>
+                  </div>
+                  <div className="mt-4 max-h-56 space-y-2 overflow-y-auto text-xs">
+                    {analysis.liquidity.pools
+                      .filter((p) => ["PDH", "PDL", "PWH", "PWL", "PMH", "PML"].includes(p.category))
+                      .map((pool) => (
+                        <div key={pool.id} className="flex items-center justify-between rounded-lg bg-[#0b111b] px-3 py-2">
+                          <span className="text-slate-200">{pool.label}</span>
+                          <span className="tabular-nums font-semibold text-white">${fmtPrice(pool.price)}</span>
+                          <span className="text-[11px] text-slate-400">{pool.status}</span>
+                        </div>
+                      ))}
+                  </div>
+                </div>
+              </section>
+            )}
+
+            {/* Sessions & Macro Dashboard */}
+            <section className="grid gap-4 lg:grid-cols-2">
+              {sessions && (
+                <div className="rounded-2xl border border-white/10 bg-[#111821]/90 p-5">
+                  <div className="flex items-center justify-between">
+                    <h2 className="text-sm font-bold uppercase tracking-wider text-white">
+                      Session & Time Analysis (EAT UTC+3)
+                    </h2>
+                    <span className="text-xs text-amber-200">{sessions.powerOfThreePhase}</span>
+                  </div>
+                  <p className="mt-1 text-xs text-slate-400">
+                    {sessions.currentEatTime} · Active: <strong className="text-white">{sessions.activeSession}</strong> ({sessions.activeKillZone})
+                  </p>
+                  <div className="mt-4 grid gap-3 sm:grid-cols-3 text-xs">
+                    {[sessions.asian, sessions.london, sessions.newYork].map((s) => (
+                      <div key={s.name} className="rounded-xl border border-white/10 bg-[#0b111b] p-3">
+                        <p className="font-semibold text-white">{s.label}</p>
+                        <p className="text-[11px] text-slate-400">{s.startEat} – {s.endEat}</p>
+                        <p className="mt-2 tabular-nums text-slate-200">H: {fmtPrice(s.high)}</p>
+                        <p className="tabular-nums text-slate-200">L: {fmtPrice(s.low)}</p>
+                      </div>
+                    ))}
+                  </div>
+                  {sessions.judasSwingDetected && (
+                    <p className="mt-3 rounded-lg border border-amber-300/20 bg-amber-300/10 px-3 py-2 text-xs text-amber-200">
+                      {sessions.judasSwingDetected}
+                    </p>
+                  )}
+                </div>
+              )}
+
+              {macro && (
+                <div className="rounded-2xl border border-white/10 bg-[#111821]/90 p-5">
+                  <h2 className="text-sm font-bold uppercase tracking-wider text-white">
+                    Macroeconomic Environment
+                  </h2>
+                  <div className="mt-4 grid gap-3 sm:grid-cols-2 text-xs">
+                    <div className="rounded-xl border border-white/10 bg-[#0b111b] p-3">
+                      <p className="text-slate-400">US Dollar Index (DXY)</p>
+                      <p className="mt-1 text-base font-bold text-white">
+                        {macro.dxy.available ? macro.dxy.price : "DATA UNAVAILABLE"}
+                      </p>
+                      <p className="mt-1 text-slate-400">{macro.dxy.note}</p>
+                    </div>
+                    <div className="rounded-xl border border-white/10 bg-[#0b111b] p-3">
+                      <p className="text-slate-400">US Treasury & Real Yields</p>
+                      <p className="mt-1 text-base font-bold text-white">
+                        {macro.yields.available
+                          ? `10Y: ${macro.yields.us10Y.value ?? "—"}% · Real: ${macro.yields.realYield10YTips.value ?? "—"}%`
+                          : "DATA UNAVAILABLE"}
+                      </p>
+                      <p className="mt-1 text-slate-400">{macro.yields.goldImplication}</p>
+                    </div>
+                  </div>
+                  <div className="mt-3 rounded-xl border border-white/10 bg-[#0b111b] p-3 text-xs">
+                    <p className="font-semibold text-slate-200">Economic Calendar & Next High-Impact Event</p>
+                    <p className="mt-1 text-slate-400">
+                      {macro.calendar.nextHighImpact
+                        ? `${macro.calendar.nextHighImpact.name} — ${macro.calendar.nextHighImpact.timeEat}`
+                        : macro.calendar.note}
+                    </p>
+                  </div>
+                </div>
+              )}
             </section>
+          </>
+        )}
 
-            <section className="rounded-2xl border border-sky-300/15 bg-sky-300/[0.05] p-5 text-sm leading-6 text-slate-300">
-              <h2 className="font-semibold text-sky-100">Evidence checklist</h2>
-              <ul className="mt-3 list-disc space-y-2 pl-5 marker:text-sky-300/70">
-                <li>Higher timeframes guide lower-timeframe interpretation.</li>
-                <li>A liquidity sweep alone does not confirm a reversal.</li>
-                <li>Record actual levels, source, timeframe, and timestamp.</li>
-                <li>If evidence conflicts or is missing, keep the bias neutral.</li>
-                <li>Do not treat this report as a trade recommendation.</li>
-              </ul>
-            </section>
-          </aside>
-        </div>
+        {/* Structured Daily Report Tab */}
+        {activeTab === "REPORT" && (
+          <section className="rounded-2xl border border-white/10 bg-[#111821]/90 p-6">
+            <div className="flex items-center justify-between">
+              <h2 className="text-lg font-bold text-white">GOLD (XAUUSD) DAILY BIAS REPORT</h2>
+              {bias && (
+                <button
+                  type="button"
+                  onClick={copyReport}
+                  className="rounded-xl bg-amber-300 px-4 py-2 text-xs font-bold text-slate-950 hover:bg-amber-200"
+                >
+                  Copy Report
+                </button>
+              )}
+            </div>
+            <pre className="mt-4 overflow-x-auto whitespace-pre-wrap rounded-xl border border-white/10 bg-[#0b111b] p-5 font-mono text-xs leading-6 text-slate-200">
+              {bias?.formattedReport ?? "Live market data is currently unavailable. Connect OANDA credentials to generate the automated Daily Bias Report."}
+            </pre>
+          </section>
+        )}
+
+        {/* Bias History & Validation Tab */}
+        {activeTab === "HISTORY" && (
+          <section className="space-y-4">
+            <div className="grid gap-4 sm:grid-cols-4">
+              <div className="rounded-2xl border border-white/10 bg-[#111821]/90 p-4 text-xs">
+                <p className="text-slate-400">Evaluated Predictions</p>
+                <p className="mt-1 text-2xl font-bold text-white">{history?.metrics.totalEvaluated ?? 0}</p>
+              </div>
+              <div className="rounded-2xl border border-white/10 bg-[#111821]/90 p-4 text-xs">
+                <p className="text-slate-400">Directional Accuracy</p>
+                <p className="mt-1 text-2xl font-bold text-emerald-300">
+                  {history?.metrics.directionalAccuracyPct != null ? `${history.metrics.directionalAccuracyPct}%` : "N/A"}
+                </p>
+              </div>
+              <div className="rounded-2xl border border-white/10 bg-[#111821]/90 p-4 text-xs">
+                <p className="text-slate-400">Neutral Classification Freq</p>
+                <p className="mt-1 text-2xl font-bold text-amber-200">
+                  {history?.metrics.neutralFrequencyPct != null ? `${history.metrics.neutralFrequencyPct}%` : "N/A"}
+                </p>
+              </div>
+              <div className="rounded-2xl border border-white/10 bg-[#111821]/90 p-4 text-xs">
+                <p className="text-slate-400">Recorded Bias Changes</p>
+                <p className="mt-1 text-2xl font-bold text-white">{history?.metrics.biasChangesCount ?? 0}</p>
+              </div>
+            </div>
+
+            <div className="rounded-2xl border border-white/10 bg-[#111821]/90 p-5">
+              <h2 className="text-sm font-bold uppercase tracking-wider text-white">Recent Bias Snapshots</h2>
+              {!history?.dbAvailable ? (
+                <p className="mt-3 text-xs text-amber-200">
+                  Supabase history tables are not yet migrated. Apply `supabase/migrations/20261231213000_johnyohannes_ict_gold.sql` to enable persistent bias history and validation.
+                </p>
+              ) : history.reports.length === 0 ? (
+                <p className="mt-3 text-xs text-slate-400">No historical bias snapshots recorded yet.</p>
+              ) : (
+                <div className="mt-3 space-y-2 text-xs">
+                  {history.reports.map((r) => (
+                    <div key={r.id} className="flex flex-wrap items-center justify-between gap-2 rounded-lg bg-[#0b111b] px-3 py-2">
+                      <span className={`rounded border px-2 py-0.5 font-semibold ${biasBadgeClass(r.bias)}`}>{r.bias}</span>
+                      <span className="tabular-nums text-white">${fmtPrice(r.currentPrice)}</span>
+                      <span className="text-slate-400">{r.confidence}</span>
+                      <span className="text-slate-400">{r.dataTimestamp}</span>
+                    </div>
+                  ))}
+                </div>
+              )}
+            </div>
+          </section>
+        )}
       </div>
     </div>
   );

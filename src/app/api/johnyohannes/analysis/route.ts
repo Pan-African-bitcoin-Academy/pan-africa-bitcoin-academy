@@ -1,0 +1,170 @@
+import { NextRequest, NextResponse } from "next/server";
+import { authorizeJohnyohannesRequest } from "@/lib/johnyohannes/auth";
+import { computeDirectionalBias } from "@/lib/johnyohannes/ict/biasEngine";
+import { detectLiquidityPools } from "@/lib/johnyohannes/ict/liquidity";
+import { detectFairValueGaps, detectPDArrays } from "@/lib/johnyohannes/ict/pdArrays";
+import { computeDealingRange } from "@/lib/johnyohannes/ict/premiumDiscount";
+import { analyzeSessions } from "@/lib/johnyohannes/ict/sessions";
+import { detectMarketStructure, detectSwingPoints } from "@/lib/johnyohannes/ict/structure";
+import { fetchMacroSnapshot } from "@/lib/johnyohannes/macro";
+import { fetchLiveXauusdBundle } from "@/lib/johnyohannes/marketProvider";
+import { OandaProviderError } from "@/lib/johnyohannes/oanda";
+import { persistBiasSnapshot, persistCandles } from "@/lib/johnyohannes/persistence";
+import type { SwingPoint, Timeframe, TimeframeAnalysis } from "@/lib/johnyohannes/types";
+
+export const dynamic = "force-dynamic";
+
+const ANALYZED_TIMEFRAMES: Timeframe[] = ["1MO", "1W", "1D", "4H", "1H", "15M", "5M", "1M"];
+
+export async function GET(request: NextRequest) {
+  const authError = authorizeJohnyohannesRequest(request);
+  if (authError) return authError;
+
+  const macroPromise = fetchMacroSnapshot();
+
+  try {
+    const [bundle, macro] = await Promise.all([
+      fetchLiveXauusdBundle(ANALYZED_TIMEFRAMES),
+      macroPromise,
+    ]);
+
+    const currentPrice = bundle.quote.mid;
+    const swingsByTimeframe: Partial<Record<Timeframe, SwingPoint[]>> = {};
+
+    const timeframeAnalyses: TimeframeAnalysis[] = ANALYZED_TIMEFRAMES.map((tf) => {
+      const candles = bundle.candlesByTimeframe[tf] ?? [];
+      const swings = detectSwingPoints(candles, tf);
+      swingsByTimeframe[tf] = swings;
+
+      const structure = detectMarketStructure(candles, swings, tf);
+      const fvgs = detectFairValueGaps(candles, tf, currentPrice);
+      const pdArrays = detectPDArrays(candles, fvgs, structure.events, tf, currentPrice);
+      const dealingRange = computeDealingRange({
+        timeframe: tf,
+        swings,
+        currentPrice,
+        fvgs,
+        pdArrays,
+      });
+
+      const closed = candles.filter((c) => c.complete);
+      const prevCandle = closed.length >= 1 ? closed[closed.length - 1] : null;
+      const curCandle = candles.length >= 1 ? candles[candles.length - 1] : null;
+
+      return {
+        timeframe: tf,
+        candleCount: candles.length,
+        latestCandleTime: candles[candles.length - 1]?.time ?? null,
+        direction: structure.direction,
+        structureLabel: structure.structureLabel,
+        swings: swings.slice(-10),
+        structureEvents: structure.events,
+        displacements: structure.displacements,
+        fvgs,
+        pdArrays,
+        dealingRange,
+        previousPeriodHigh: prevCandle?.high ?? null,
+        previousPeriodLow: prevCandle?.low ?? null,
+        currentPeriodOpen: curCandle?.open ?? null,
+        notes: [],
+      };
+    });
+
+    const sessions = analyzeSessions(bundle.candlesByTimeframe["15M"] ?? []);
+
+    const allStructureEvents = timeframeAnalyses.flatMap((t) => t.structureEvents);
+    const liquidity = detectLiquidityPools({
+      currentPrice,
+      dailyCandles: bundle.candlesByTimeframe["1D"] ?? [],
+      weeklyCandles: bundle.candlesByTimeframe["1W"] ?? [],
+      monthlyCandles: bundle.candlesByTimeframe["1MO"] ?? [],
+      intradayCandles: bundle.candlesByTimeframe["15M"] ?? [],
+      swingsByTimeframe,
+      sessionLevels: [
+        {
+          label: "Asian Session",
+          high: sessions.asian.high,
+          low: sessions.asian.low,
+          time: bundle.quote.time,
+        },
+        {
+          label: "London Session",
+          high: sessions.london.high,
+          low: sessions.london.low,
+          time: bundle.quote.time,
+        },
+        {
+          label: "New York Session",
+          high: sessions.newYork.high,
+          low: sessions.newYork.low,
+          time: bundle.quote.time,
+        },
+      ],
+      structureEvents: allStructureEvents,
+    });
+
+    const dailyAnalysis = timeframeAnalyses.find((t) => t.timeframe === "1D");
+    const fourHourAnalysis = timeframeAnalyses.find((t) => t.timeframe === "4H");
+    const primaryDealingRange = dailyAnalysis?.dealingRange ?? fourHourAnalysis?.dealingRange ?? null;
+
+    const bias = computeDirectionalBias({
+      currentPrice,
+      provider: bundle.quality.provider,
+      dataTimestamp: bundle.quote.time,
+      timeframes: timeframeAnalyses,
+      liquidityPools: liquidity.pools,
+      sweeps: liquidity.sweeps,
+      nearestBsl: liquidity.nearestBsl,
+      nearestSsl: liquidity.nearestSsl,
+      primaryDealingRange,
+      sessions,
+      macro,
+    });
+
+    // Best-effort persistence to Supabase (non-blocking for response)
+    void Promise.all([
+      persistBiasSnapshot(bias),
+      persistCandles(bundle.quality.provider, "1D", bundle.candlesByTimeframe["1D"] ?? []),
+      persistCandles(bundle.quality.provider, "1H", bundle.candlesByTimeframe["1H"] ?? []),
+    ]);
+
+    return NextResponse.json(
+      {
+        status: "LIVE",
+        quote: bundle.quote,
+        quality: bundle.quality,
+        bias,
+        timeframes: timeframeAnalyses,
+        liquidity,
+        primaryDealingRange,
+        sessions,
+        macro,
+      },
+      { headers: { "Cache-Control": "private, no-store" } },
+    );
+  } catch (error) {
+    const macro = await macroPromise;
+    if (error instanceof OandaProviderError) {
+      return NextResponse.json(
+        {
+          status: "DATA_UNAVAILABLE",
+          provider: "OANDA",
+          error: error.message,
+          macro,
+        },
+        { status: error.statusCode, headers: { "Cache-Control": "private, no-store" } },
+      );
+    }
+
+    console.error("Johnyohannes analysis pipeline failed:", error);
+    return NextResponse.json(
+      {
+        status: "DATA_UNAVAILABLE",
+        provider: "OANDA",
+        error: "Unexpected error while running market analysis.",
+        macro,
+      },
+      { status: 502, headers: { "Cache-Control": "private, no-store" } },
+    );
+  }
+}

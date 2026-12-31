@@ -71,6 +71,7 @@ const nextConfig: NextConfig = {
     return [
       { source: '/dashbaord', destination: '/dashboard', permanent: true },
       { source: '/1929', destination: '/crash-1929', permanent: false },
+      { source: '/Johnyohannes', destination: '/johnyohannes', permanent: false },
     ];
   },
 

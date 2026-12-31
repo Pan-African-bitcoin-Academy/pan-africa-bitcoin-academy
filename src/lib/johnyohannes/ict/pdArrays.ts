@@ -1,0 +1,278 @@
+import type {
+  Candle,
+  FairValueGap,
+  PDArray,
+  StructureEvent,
+  Timeframe,
+} from "../types";
+import { computeAtr } from "./structure";
+
+export function detectFairValueGaps(
+  candles: Candle[],
+  timeframe: Timeframe,
+  currentPrice: number,
+): FairValueGap[] {
+  const closed = candles.filter((c) => c.complete);
+  if (closed.length < 4) return [];
+
+  const fvgs: FairValueGap[] = [];
+
+  for (let i = 1; i < closed.length - 1; i += 1) {
+    const c1 = closed[i - 1];
+    const c2 = closed[i];
+    const c3 = closed[i + 1];
+
+    // Bullish FVG: c1.high < c3.low
+    if (c1.high < c3.low && c2.close > c2.open) {
+      const lower = c1.high;
+      const upper = c3.low;
+      const ce = (upper + lower) / 2;
+      const later = closed.slice(i + 2);
+      const mitigatedFully = later.some((l) => l.close < lower);
+      const touched = later.some((l) => l.low <= upper);
+
+      // If closed below, it becomes an Inverse Bearish FVG (IFVG)
+      if (mitigatedFully) {
+        const flippedBack = later.some((l) => l.close > upper);
+        fvgs.push({
+          id: `${timeframe}-BIFVG-${c2.time}`,
+          type: "BEARISH_IFVG",
+          upper,
+          lower,
+          consequentEncroachment: ce,
+          formationTime: c2.time,
+          timeframe,
+          mitigationStatus: flippedBack ? "MITIGATED" : "UNMITIGATED",
+          distanceFromPrice: Number((currentPrice - ce).toFixed(2)),
+        });
+      } else {
+        fvgs.push({
+          id: `${timeframe}-BFVG-${c2.time}`,
+          type: "BULLISH_FVG",
+          upper,
+          lower,
+          consequentEncroachment: ce,
+          formationTime: c2.time,
+          timeframe,
+          mitigationStatus: touched ? "PARTIALLY_MITIGATED" : "UNMITIGATED",
+          distanceFromPrice: Number((currentPrice - ce).toFixed(2)),
+        });
+      }
+    }
+
+    // Bearish FVG: c1.low > c3.high
+    if (c1.low > c3.high && c2.close < c2.open) {
+      const upper = c1.low;
+      const lower = c3.high;
+      const ce = (upper + lower) / 2;
+      const later = closed.slice(i + 2);
+      const mitigatedFully = later.some((l) => l.close > upper);
+      const touched = later.some((l) => l.high >= lower);
+
+      if (mitigatedFully) {
+        const flippedBack = later.some((l) => l.close < lower);
+        fvgs.push({
+          id: `${timeframe}-BULLIFVG-${c2.time}`,
+          type: "BULLISH_IFVG",
+          upper,
+          lower,
+          consequentEncroachment: ce,
+          formationTime: c2.time,
+          timeframe,
+          mitigationStatus: flippedBack ? "MITIGATED" : "UNMITIGATED",
+          distanceFromPrice: Number((currentPrice - ce).toFixed(2)),
+        });
+      } else {
+        fvgs.push({
+          id: `${timeframe}-BEARFVG-${c2.time}`,
+          type: "BEARISH_FVG",
+          upper,
+          lower,
+          consequentEncroachment: ce,
+          formationTime: c2.time,
+          timeframe,
+          mitigationStatus: touched ? "PARTIALLY_MITIGATED" : "UNMITIGATED",
+          distanceFromPrice: Number((currentPrice - ce).toFixed(2)),
+        });
+      }
+    }
+  }
+
+  return fvgs
+    .filter((f) => f.mitigationStatus !== "MITIGATED")
+    .slice(-10);
+}
+
+export function detectPDArrays(
+  candles: Candle[],
+  fvgs: FairValueGap[],
+  structureEvents: StructureEvent[],
+  timeframe: Timeframe,
+  currentPrice: number,
+): PDArray[] {
+  const closed = candles.filter((c) => c.complete);
+  if (closed.length < 10) return [];
+
+  const atr = computeAtr(closed, 14);
+  const arrays: PDArray[] = [];
+
+  // 1. Order Blocks & Breaker Blocks anchored to BOS/MSS events
+  for (const event of structureEvents) {
+    const eventIdx = closed.findIndex((c) => c.time === event.time);
+    if (eventIdx < 2) continue;
+
+    // Look back up to 6 candles for the last opposing candle before the impulse
+    for (let k = eventIdx - 1; k >= Math.max(0, eventIdx - 6); k -= 1) {
+      const c = closed[k];
+      const isOpposing =
+        event.direction === "BULLISH" ? c.close < c.open : c.close > c.open;
+      if (!isOpposing) continue;
+
+      const upper = c.high;
+      const lower = c.low;
+      const midpoint = (upper + lower) / 2;
+      const later = closed.slice(eventIdx + 1);
+
+      const broken = later.some((l) =>
+        event.direction === "BULLISH" ? l.close < lower : l.close > upper,
+      );
+      const tested = later.some((l) => l.low <= upper && l.high >= lower);
+
+      if (broken) {
+        arrays.push({
+          id: `${timeframe}-BRK-${c.time}`,
+          kind: "BREAKER_BLOCK",
+          direction: event.direction === "BULLISH" ? "BEARISH" : "BULLISH",
+          upper,
+          lower,
+          midpoint,
+          formationTime: c.time,
+          timeframe,
+          mitigationStatus: "UNMITIGATED",
+          justification: `Failed ${event.direction.toLowerCase()} order block after close through [${lower.toFixed(2)} - ${upper.toFixed(2)}].`,
+          distanceFromPrice: Number((currentPrice - midpoint).toFixed(2)),
+        });
+      } else {
+        arrays.push({
+          id: `${timeframe}-OB-${c.time}`,
+          kind: "ORDER_BLOCK",
+          direction: event.direction,
+          upper,
+          lower,
+          midpoint,
+          formationTime: c.time,
+          timeframe,
+          mitigationStatus: tested ? "TESTED" : "UNMITIGATED",
+          justification: `Last opposing candle prior to ${event.kind} at ${event.price.toFixed(2)}.`,
+          distanceFromPrice: Number((currentPrice - midpoint).toFixed(2)),
+        });
+      }
+      break;
+    }
+  }
+
+  // 2. Balanced Price Ranges (overlapping Bullish + Bearish FVGs)
+  const bullishFvgs = fvgs.filter((f) => f.type === "BULLISH_FVG");
+  const bearishFvgs = fvgs.filter((f) => f.type === "BEARISH_FVG");
+  for (const bf of bullishFvgs) {
+    for (const sf of bearishFvgs) {
+      const overlapLow = Math.max(bf.lower, sf.lower);
+      const overlapHigh = Math.min(bf.upper, sf.upper);
+      if (overlapHigh > overlapLow) {
+        const midpoint = (overlapHigh + overlapLow) / 2;
+        arrays.push({
+          id: `${timeframe}-BPR-${bf.formationTime}-${sf.formationTime}`,
+          kind: "BALANCED_PRICE_RANGE",
+          direction: currentPrice >= midpoint ? "BULLISH" : "BEARISH",
+          upper: overlapHigh,
+          lower: overlapLow,
+          midpoint,
+          formationTime: sf.formationTime,
+          timeframe,
+          mitigationStatus: "UNMITIGATED",
+          justification: "Overlapping bullish and bearish Fair Value Gaps creating institutional BPR.",
+          distanceFromPrice: Number((currentPrice - midpoint).toFixed(2)),
+        });
+      }
+    }
+  }
+
+  // 3. Volume Imbalances (body-to-body gaps between consecutive candles) & Rejection Blocks
+  for (let i = Math.max(1, closed.length - 30); i < closed.length; i += 1) {
+    const prev = closed[i - 1];
+    const cur = closed[i];
+    const prevBodyHigh = Math.max(prev.open, prev.close);
+    const prevBodyLow = Math.min(prev.open, prev.close);
+    const curBodyHigh = Math.max(cur.open, cur.close);
+    const curBodyLow = Math.min(cur.open, cur.close);
+
+    if (curBodyLow > prevBodyHigh && cur.low <= prev.high) {
+      const midpoint = (curBodyLow + prevBodyHigh) / 2;
+      arrays.push({
+        id: `${timeframe}-VI-BULL-${cur.time}`,
+        kind: "VOLUME_IMBALANCE",
+        direction: "BULLISH",
+        upper: curBodyLow,
+        lower: prevBodyHigh,
+        midpoint,
+        formationTime: cur.time,
+        timeframe,
+        mitigationStatus: "UNMITIGATED",
+        justification: "Body-to-body gap up between consecutive closes/opens.",
+        distanceFromPrice: Number((currentPrice - midpoint).toFixed(2)),
+      });
+    } else if (curBodyHigh < prevBodyLow && cur.high >= prev.low) {
+      const midpoint = (prevBodyLow + curBodyHigh) / 2;
+      arrays.push({
+        id: `${timeframe}-VI-BEAR-${cur.time}`,
+        kind: "VOLUME_IMBALANCE",
+        direction: "BEARISH",
+        upper: prevBodyLow,
+        lower: curBodyHigh,
+        midpoint,
+        formationTime: cur.time,
+        timeframe,
+        mitigationStatus: "UNMITIGATED",
+        justification: "Body-to-body gap down between consecutive closes/opens.",
+        distanceFromPrice: Number((currentPrice - midpoint).toFixed(2)),
+      });
+    }
+
+    // Rejection Block: long wick >= 1.2 * ATR
+    const upperWick = cur.high - curBodyHigh;
+    const lowerWick = curBodyLow - cur.low;
+    if (atr > 0 && upperWick >= atr * 1.2) {
+      const midpoint = (cur.high + curBodyHigh) / 2;
+      arrays.push({
+        id: `${timeframe}-REJ-BEAR-${cur.time}`,
+        kind: "REJECTION_BLOCK",
+        direction: "BEARISH",
+        upper: cur.high,
+        lower: curBodyHigh,
+        midpoint,
+        formationTime: cur.time,
+        timeframe,
+        mitigationStatus: "UNMITIGATED",
+        justification: "Long upper institutional rejection wick above candle body.",
+        distanceFromPrice: Number((currentPrice - midpoint).toFixed(2)),
+      });
+    } else if (atr > 0 && lowerWick >= atr * 1.2) {
+      const midpoint = (curBodyLow + cur.low) / 2;
+      arrays.push({
+        id: `${timeframe}-REJ-BULL-${cur.time}`,
+        kind: "REJECTION_BLOCK",
+        direction: "BULLISH",
+        upper: curBodyLow,
+        lower: cur.low,
+        midpoint,
+        formationTime: cur.time,
+        timeframe,
+        mitigationStatus: "UNMITIGATED",
+        justification: "Long lower institutional rejection wick below candle body.",
+        distanceFromPrice: Number((currentPrice - midpoint).toFixed(2)),
+      });
+    }
+  }
+
+  return arrays.slice(-12);
+}
