@@ -6,21 +6,8 @@ import { LanguageProvider } from "@/contexts/LanguageContext";
 import { ResourceHints } from "@/components/ResourceHints";
 import { StructuredData } from "@/components/StructuredData";
 import { ClickSparkWrapper } from "@/components/ClickSparkWrapper";
-import { ScrollToTopFab } from "@/components/ScrollToTopFab";
+import { RouteSiteChrome } from "@/components/RouteSiteChrome";
 import { organizationStructuredData, websiteStructuredData } from "@/lib/structured-data";
-
-// Lazy load Navbar and Footer to reduce initial bundle size
-const Navbar = dynamic(() => import("@/components/Navbar").then(mod => ({ default: mod.Navbar })), {
-  ssr: true, // Keep SSR for SEO
-});
-
-const Footer = dynamic(() => import("@/components/Footer").then(mod => ({ default: mod.Footer })), {
-  ssr: true,
-});
-
-const SiteFeedback = dynamic(() => import("@/components/SiteFeedback").then(mod => ({ default: mod.SiteFeedback })), {
-  ssr: true,
-});
 
 // AdminModeBadgeWrapper is a client component - use dynamic import
 const AdminModeBadgeWrapper = dynamic(() => import("@/components/AdminModeBadgeWrapper").then(mod => ({ default: mod.AdminModeBadgeWrapper })));
@@ -215,12 +202,7 @@ export default function RootLayout({
         <LanguageProvider>
         <ClickSparkWrapper>
           <div className="flex min-h-screen min-h-dvh flex-col">
-            <Navbar />
-            {/* Mobile-first: Full width on mobile, max-width only on larger screens */}
-            <main className="flex-1 relative z-10 w-full">{children}</main>
-            <ScrollToTopFab />
-            <SiteFeedback />
-            <Footer />
+            <RouteSiteChrome>{children}</RouteSiteChrome>
           </div>
         </ClickSparkWrapper>
         </LanguageProvider>
