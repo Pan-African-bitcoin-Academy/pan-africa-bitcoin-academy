@@ -234,37 +234,47 @@ export function detectMarketStructure(
     }
   }
 
-  // CISD check on the most recent 15 candles: close through the opening price of the last opposing candle series
+  // True ICT CISD: body close through the opening price of the start of the opposing candle delivery series
   const recent = closed.slice(-15);
   if (recent.length >= 4) {
     const latest = recent[recent.length - 1];
-    for (let i = recent.length - 2; i >= 1; i -= 1) {
-      const opp = recent[i];
-      if (latest.close > latest.open && opp.close < opp.open && latest.close > opp.open) {
-        events.push({
-          id: `${timeframe}-CISD-BULL-${latest.time}`,
-          kind: "CISD",
-          direction: "BULLISH",
-          price: opp.open,
-          time: latest.time,
-          timeframe,
-          brokenSwingTime: opp.time,
-          significance: `Bullish CISD: candle closed above bearish delivery open (${opp.open.toFixed(2)}).`,
-        });
-        break;
+    if (latest.close > latest.open) {
+      let idx = recent.length - 2;
+      while (idx >= 0 && recent[idx].close >= recent[idx].open) idx -= 1;
+      if (idx >= 0) {
+        while (idx > 0 && recent[idx - 1].close < recent[idx - 1].open) idx -= 1;
+        const seriesOrigin = recent[idx];
+        if (latest.close > seriesOrigin.open) {
+          events.push({
+            id: `${timeframe}-CISD-BULL-${latest.time}`,
+            kind: "CISD",
+            direction: "BULLISH",
+            price: seriesOrigin.open,
+            time: latest.time,
+            timeframe,
+            brokenSwingTime: seriesOrigin.time,
+            significance: `Bullish CISD: candle closed above opposing bearish delivery origin (${seriesOrigin.open.toFixed(2)}).`,
+          });
+        }
       }
-      if (latest.close < latest.open && opp.close > opp.open && latest.close < opp.open) {
-        events.push({
-          id: `${timeframe}-CISD-BEAR-${latest.time}`,
-          kind: "CISD",
-          direction: "BEARISH",
-          price: opp.open,
-          time: latest.time,
-          timeframe,
-          brokenSwingTime: opp.time,
-          significance: `Bearish CISD: candle closed below bullish delivery open (${opp.open.toFixed(2)}).`,
-        });
-        break;
+    } else if (latest.close < latest.open) {
+      let idx = recent.length - 2;
+      while (idx >= 0 && recent[idx].close <= recent[idx].open) idx -= 1;
+      if (idx >= 0) {
+        while (idx > 0 && recent[idx - 1].close > recent[idx - 1].open) idx -= 1;
+        const seriesOrigin = recent[idx];
+        if (latest.close < seriesOrigin.open) {
+          events.push({
+            id: `${timeframe}-CISD-BEAR-${latest.time}`,
+            kind: "CISD",
+            direction: "BEARISH",
+            price: seriesOrigin.open,
+            time: latest.time,
+            timeframe,
+            brokenSwingTime: seriesOrigin.time,
+            significance: `Bearish CISD: candle closed below opposing bullish delivery origin (${seriesOrigin.open.toFixed(2)}).`,
+          });
+        }
       }
     }
   }

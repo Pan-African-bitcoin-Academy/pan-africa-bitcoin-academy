@@ -94,6 +94,17 @@ export function computeDirectionalBias(params: {
     );
   }
 
+  // ICT Daily Bias rule: Previous Daily Candle Close vs Prior PDH/PDL (Continuation vs Sweep/Reversal)
+  if (daily?.previousPeriodHigh != null && daily.previousPeriodLow != null && daily.currentPeriodOpen != null) {
+    if (daily.currentPeriodOpen > daily.previousPeriodHigh) {
+      bullWeight += 0.75;
+      topReasons.push(`Daily opened/closed above prior range high (${daily.previousPeriodHigh.toFixed(2)}), supporting bullish continuation.`);
+    } else if (daily.currentPeriodOpen < daily.previousPeriodLow) {
+      bearWeight += 0.75;
+      topReasons.push(`Daily opened/closed below prior range low (${daily.previousPeriodLow.toFixed(2)}), supporting bearish continuation.`);
+    }
+  }
+
   // Recent sweep + MSS alignment
   const latestSweep = sweeps[sweeps.length - 1] ?? null;
   if (latestSweep?.classification === "LIQUIDITY_SWEEP") {
@@ -155,16 +166,24 @@ export function computeDirectionalBias(params: {
     topReasons.push(`Weekly structure is ${weekly.direction} (${weekly.structureLabel}).`);
   }
   if (primaryDealingRange) {
+    const oteNote = primaryDealingRange.inOteZone ? " [IN OTE 0.618–0.786]" : "";
     topReasons.push(
-      `Price (${currentPrice.toFixed(2)}) is in ${primaryDealingRange.zone} (${primaryDealingRange.percentInRange}% of ${primaryDealingRange.timeframe} range; Eq: ${primaryDealingRange.equilibrium.toFixed(2)}).`,
+      `Price (${currentPrice.toFixed(2)}) is in ${primaryDealingRange.zone}${oteNote} (${primaryDealingRange.percentInRange}% of ${primaryDealingRange.timeframe} range; Eq: ${primaryDealingRange.equilibrium.toFixed(2)}).`,
     );
   }
 
-  // Collect key PD arrays
-  const allFvgs: FairValueGap[] = timeframes.flatMap((t) => t.fvgs);
-  const allPdArrays: PDArray[] = timeframes.flatMap((t) => t.pdArrays);
-  const keyBullishFvg = allFvgs.find((f) => f.type === "BULLISH_FVG" && f.upper <= currentPrice);
-  const keyBearishFvg = allFvgs.find((f) => f.type === "BEARISH_FVG" && f.lower >= currentPrice);
+  // Collect actionable & relevant PD arrays (exclude distant historical arrays >8% away)
+  const allFvgs: FairValueGap[] = timeframes
+    .flatMap((t) => t.fvgs)
+    .filter((f) => f.relevance !== "DISTANT_HISTORICAL")
+    .sort((a, b) => Math.abs(a.distanceFromPrice) - Math.abs(b.distanceFromPrice));
+  const allPdArrays: PDArray[] = timeframes
+    .flatMap((t) => t.pdArrays)
+    .filter((p) => p.relevance !== "DISTANT_HISTORICAL")
+    .sort((a, b) => Math.abs(a.distanceFromPrice) - Math.abs(b.distanceFromPrice));
+
+  const keyBullishFvg = allFvgs.find((f) => f.type === "BULLISH_FVG" && f.lower <= currentPrice);
+  const keyBearishFvg = allFvgs.find((f) => f.type === "BEARISH_FVG" && f.upper >= currentPrice);
   const keyBullishOb = allPdArrays.find((p) => p.direction === "BULLISH" && p.kind === "ORDER_BLOCK");
   const keyBearishOb = allPdArrays.find((p) => p.direction === "BEARISH" && p.kind === "ORDER_BLOCK");
 

@@ -179,43 +179,42 @@ export async function fetchYahooGoldBundle(
   }
 
   const ref = map["1M"] ?? map["15M"] ?? map["1H"] ?? map["1D"];
-  let liveQuote: MarketQuote | null = null;
-  let quoteProviderNote = "Yahoo Finance (COMEX Gold Futures GC=F)";
-
-  try {
-    const sq = await fetchSwissquoteXauusdQuote();
-    liveQuote = sq.quote;
-    quoteProviderNote = `${sq.provider} (Spot XAU/USD) + Yahoo Finance (GC=F candles)`;
-  } catch {
-    // Fall back to Yahoo GC=F quote
-  }
-
-  if (!liveQuote) {
-    if (!ref || ref.price === null || ref.marketTimeMs === null) {
-      throw new Error("No live Gold quote returned from Swissquote or Yahoo Finance.");
-    }
-    const quoteAgeMs = Math.max(0, Date.now() - ref.marketTimeMs);
-    const quoteIsStale = quoteAgeMs > 180_000;
-    liveQuote = {
-      bid: ref.price,
-      ask: ref.price,
-      mid: ref.price,
-      spread: 0,
-      time: new Date(ref.marketTimeMs).toISOString(),
-      status: quoteIsStale ? "delayed_or_closed" : "tradeable",
-      isRealtime: !quoteIsStale,
-    };
+  if (!ref || ref.price === null || ref.marketTimeMs === null) {
+    throw new Error("Yahoo Finance returned no Gold (GC=F) quote.");
   }
 
   const now = Date.now();
-  const quoteAgeMs = Math.max(0, now - Date.parse(liveQuote.time));
-  const quoteIsStale = !liveQuote.isRealtime;
-  const quote = liveQuote;
+  const quoteAgeMs = Math.max(0, now - ref.marketTimeMs);
+  const quoteIsStale = quoteAgeMs > 180_000;
+
+  // Keep ICT analysis 100% unified on GC=F (never mix Spot XAU/USD price with GC=F candles)
+  const quote: MarketQuote = {
+    bid: ref.price,
+    ask: ref.price,
+    mid: ref.price,
+    spread: 0,
+    time: new Date(ref.marketTimeMs).toISOString(),
+    status: quoteIsStale ? "delayed_or_closed" : "tradeable",
+    isRealtime: !quoteIsStale,
+  };
+
+  // Optional live Spot XAU/USD reference (displayed separately with explicit basis)
+  let spotReference: DataQualityReport["spotReference"] = null;
+  try {
+    const sq = await fetchSwissquoteXauusdQuote();
+    spotReference = {
+      provider: sq.provider,
+      quote: sq.quote,
+      basisVsAnalysisFeed: Number((quote.mid - sq.quote.mid).toFixed(2)),
+    };
+  } catch {
+    spotReference = null;
+  }
 
   const latest1M = candlesByTimeframe["1M"]?.slice(-1)[0]?.time ?? candlesByTimeframe["15M"]?.slice(-1)[0]?.time ?? null;
 
   const quality: DataQualityReport = {
-    provider: quoteProviderNote,
+    provider: "Yahoo Finance (COMEX Gold Futures GC=F)",
     environment: "free-public-feed",
     isRealtime: !quoteIsStale,
     lastSuccessfulUpdate: new Date(now).toISOString(),
@@ -224,11 +223,17 @@ export async function fetchYahooGoldBundle(
     quoteIsStale,
     missingCandlesDetected: 0,
     abnormalGapsDetected: 0,
-    tickVolumeNote: "COMEX GC=F futures candle volume; live spot quote from Swissquote XAU/USD may differ slightly from futures candles by basis.",
+    tickVolumeNote: "Unified COMEX GC=F futures feed used for both quote and all ICT candles/levels.",
     warnings: [
-      "Live spot XAU/USD quote is from Swissquote; historical OHLCV candles are COMEX GC=F from Yahoo Finance (configure OANDA for unified spot quote + candles).",
-      ...(quoteIsStale ? ["Quote is older than 2 minutes (market may be closed or feed delayed)."] : []),
+      "ICT structure, FVGs, liquidity, and dealing ranges are computed strictly on unified COMEX Gold Futures (GC=F).",
+      ...(spotReference
+        ? [
+            `Spot XAU/USD (${spotReference.provider}) is $${spotReference.quote.mid.toFixed(2)}; futures-to-spot basis is ${spotReference.basisVsAnalysisFeed >= 0 ? "+" : ""}$${spotReference.basisVsAnalysisFeed.toFixed(2)}.`,
+          ]
+        : []),
+      ...(quoteIsStale ? ["GC=F quote is older than 3 minutes (market may be closed or feed delayed)."] : []),
     ],
+    spotReference,
   };
 
   return { quote, candlesByTimeframe, quality };

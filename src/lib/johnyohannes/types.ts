@@ -35,6 +35,11 @@ export interface DataQualityReport {
   abnormalGapsDetected: number;
   tickVolumeNote: string;
   warnings: string[];
+  spotReference?: {
+    provider: string;
+    quote: MarketQuote;
+    basisVsAnalysisFeed: number;
+  } | null;
 }
 
 export interface SwingPoint {
@@ -116,6 +121,8 @@ export interface LiquiditySweep {
   classification: "LIQUIDITY_SWEEP" | "CONTINUATION_BREAKOUT";
 }
 
+export type PDArrayRelevance = "IMMEDIATELY_ACTIONABLE" | "RELEVANT_HTF" | "DISTANT_HISTORICAL";
+
 export interface FairValueGap {
   id: string;
   type: "BULLISH_FVG" | "BEARISH_FVG" | "BULLISH_IFVG" | "BEARISH_IFVG";
@@ -126,6 +133,8 @@ export interface FairValueGap {
   timeframe: Timeframe;
   mitigationStatus: "UNMITIGATED" | "PARTIALLY_MITIGATED" | "MITIGATED";
   distanceFromPrice: number;
+  distancePercent: number;
+  relevance: PDArrayRelevance;
 }
 
 export interface PDArray {
@@ -147,6 +156,8 @@ export interface PDArray {
   mitigationStatus: "UNMITIGATED" | "TESTED" | "MITIGATED";
   justification: string;
   distanceFromPrice: number;
+  distancePercent: number;
+  relevance: PDArrayRelevance;
 }
 
 export interface DealingRange {
@@ -156,6 +167,9 @@ export interface DealingRange {
   rangeLow: number;
   rangeLowTime: string;
   equilibrium: number;
+  oteBullishZone: { low: number; high: number };
+  oteBearishZone: { low: number; high: number };
+  inOteZone: boolean;
   currentPrice: number;
   zone: "PREMIUM" | "DISCOUNT" | "EQUILIBRIUM";
   percentInRange: number;

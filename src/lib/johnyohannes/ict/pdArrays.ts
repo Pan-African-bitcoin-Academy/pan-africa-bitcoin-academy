@@ -2,10 +2,26 @@ import type {
   Candle,
   FairValueGap,
   PDArray,
+  PDArrayRelevance,
   StructureEvent,
   Timeframe,
 } from "../types";
 import { computeAtr } from "./structure";
+
+function classifyRelevance(
+  currentPrice: number,
+  lower: number,
+  upper: number,
+  midpoint: number,
+): { distancePercent: number; relevance: PDArrayRelevance } {
+  const inside = currentPrice >= lower && currentPrice <= upper;
+  const dist = inside ? 0 : Math.abs(currentPrice - midpoint);
+  const distancePercent = currentPrice > 0 ? Number(((dist / currentPrice) * 100).toFixed(2)) : 0;
+  let relevance: PDArrayRelevance = "DISTANT_HISTORICAL";
+  if (distancePercent <= 2.5) relevance = "IMMEDIATELY_ACTIONABLE";
+  else if (distancePercent <= 8.0) relevance = "RELEVANT_HTF";
+  return { distancePercent, relevance };
+}
 
 export function detectFairValueGaps(
   candles: Candle[],
@@ -44,6 +60,7 @@ export function detectFairValueGaps(
           timeframe,
           mitigationStatus: flippedBack ? "MITIGATED" : "UNMITIGATED",
           distanceFromPrice: Number((currentPrice - ce).toFixed(2)),
+          ...classifyRelevance(currentPrice, lower, upper, ce),
         });
       } else {
         fvgs.push({
@@ -56,6 +73,7 @@ export function detectFairValueGaps(
           timeframe,
           mitigationStatus: touched ? "PARTIALLY_MITIGATED" : "UNMITIGATED",
           distanceFromPrice: Number((currentPrice - ce).toFixed(2)),
+          ...classifyRelevance(currentPrice, lower, upper, ce),
         });
       }
     }
@@ -81,6 +99,7 @@ export function detectFairValueGaps(
           timeframe,
           mitigationStatus: flippedBack ? "MITIGATED" : "UNMITIGATED",
           distanceFromPrice: Number((currentPrice - ce).toFixed(2)),
+          ...classifyRelevance(currentPrice, lower, upper, ce),
         });
       } else {
         fvgs.push({
@@ -93,6 +112,7 @@ export function detectFairValueGaps(
           timeframe,
           mitigationStatus: touched ? "PARTIALLY_MITIGATED" : "UNMITIGATED",
           distanceFromPrice: Number((currentPrice - ce).toFixed(2)),
+          ...classifyRelevance(currentPrice, lower, upper, ce),
         });
       }
     }
@@ -151,6 +171,7 @@ export function detectPDArrays(
           mitigationStatus: "UNMITIGATED",
           justification: `Failed ${event.direction.toLowerCase()} order block after close through [${lower.toFixed(2)} - ${upper.toFixed(2)}].`,
           distanceFromPrice: Number((currentPrice - midpoint).toFixed(2)),
+          ...classifyRelevance(currentPrice, lower, upper, midpoint),
         });
       } else {
         arrays.push({
@@ -165,6 +186,7 @@ export function detectPDArrays(
           mitigationStatus: tested ? "TESTED" : "UNMITIGATED",
           justification: `Last opposing candle prior to ${event.kind} at ${event.price.toFixed(2)}.`,
           distanceFromPrice: Number((currentPrice - midpoint).toFixed(2)),
+          ...classifyRelevance(currentPrice, lower, upper, midpoint),
         });
       }
       break;
@@ -192,6 +214,7 @@ export function detectPDArrays(
           mitigationStatus: "UNMITIGATED",
           justification: "Overlapping bullish and bearish Fair Value Gaps creating institutional BPR.",
           distanceFromPrice: Number((currentPrice - midpoint).toFixed(2)),
+          ...classifyRelevance(currentPrice, overlapLow, overlapHigh, midpoint),
         });
       }
     }
@@ -220,6 +243,7 @@ export function detectPDArrays(
         mitigationStatus: "UNMITIGATED",
         justification: "Body-to-body gap up between consecutive closes/opens.",
         distanceFromPrice: Number((currentPrice - midpoint).toFixed(2)),
+        ...classifyRelevance(currentPrice, prevBodyHigh, curBodyLow, midpoint),
       });
     } else if (curBodyHigh < prevBodyLow && cur.high >= prev.low) {
       const midpoint = (prevBodyLow + curBodyHigh) / 2;
@@ -235,6 +259,7 @@ export function detectPDArrays(
         mitigationStatus: "UNMITIGATED",
         justification: "Body-to-body gap down between consecutive closes/opens.",
         distanceFromPrice: Number((currentPrice - midpoint).toFixed(2)),
+        ...classifyRelevance(currentPrice, curBodyHigh, prevBodyLow, midpoint),
       });
     }
 
@@ -255,6 +280,7 @@ export function detectPDArrays(
         mitigationStatus: "UNMITIGATED",
         justification: "Long upper institutional rejection wick above candle body.",
         distanceFromPrice: Number((currentPrice - midpoint).toFixed(2)),
+        ...classifyRelevance(currentPrice, curBodyHigh, cur.high, midpoint),
       });
     } else if (atr > 0 && lowerWick >= atr * 1.2) {
       const midpoint = (curBodyLow + cur.low) / 2;
@@ -270,6 +296,7 @@ export function detectPDArrays(
         mitigationStatus: "UNMITIGATED",
         justification: "Long lower institutional rejection wick below candle body.",
         distanceFromPrice: Number((currentPrice - midpoint).toFixed(2)),
+        ...classifyRelevance(currentPrice, cur.low, curBodyLow, midpoint),
       });
     }
   }

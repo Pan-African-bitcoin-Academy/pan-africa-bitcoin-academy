@@ -139,10 +139,12 @@ export function JohnyohannesWorkbench() {
   };
 
   const bias = analysis?.bias;
-  const quote = liveQuote ?? analysis?.quote;
+  const analysisQuote = analysis?.quote;
   const quality = analysis?.quality;
+  const spotQuote = liveQuote ?? quality?.spotReference?.quote ?? analysisQuote;
+  const quote = spotQuote;
   const quoteIsRealtime = quote?.isRealtime ?? quality?.isRealtime ?? false;
-  const quoteProviderLabel = liveQuoteProvider ?? quality?.provider ?? "";
+  const quoteProviderLabel = liveQuoteProvider ?? quality?.spotReference?.provider ?? quality?.provider ?? "";
   const macro = analysis?.macro;
   const sessions = analysis?.sessions;
   const dealingRange = analysis?.primaryDealingRange;
@@ -204,6 +206,11 @@ export function JohnyohannesWorkbench() {
                       </span>
                     )}
                   </div>
+                  {quality?.spotReference && analysisQuote && (
+                    <p className="mt-0.5 text-[10px] tabular-nums text-slate-400">
+                      ICT Feed (GC=F): ${fmtPrice(analysisQuote.mid)} · Basis: {quality.spotReference.basisVsAnalysisFeed >= 0 ? "+" : ""}${fmtPrice(quality.spotReference.basisVsAnalysisFeed)}
+                    </p>
+                  )}
                 </div>
               </div>
 
@@ -426,6 +433,40 @@ export function JohnyohannesWorkbench() {
                     <div><dt className="text-slate-400">Target:</dt><dd className="text-rose-200 font-semibold">{bias.bearishScenario.nextLiquidityTarget ? `$${fmtPrice(bias.bearishScenario.nextLiquidityTarget)} (${bias.bearishScenario.targetLabel})` : bias.bearishScenario.targetLabel}</dd></div>
                     <div><dt className="text-slate-400">Invalidation:</dt><dd className="text-emerald-300">{bias.bearishScenario.invalidationCondition}</dd></div>
                   </dl>
+                </div>
+              </section>
+            )}
+
+            {/* B2. Independent Monthly / Weekly / Daily / 4H Dealing Ranges */}
+            {analysis?.timeframes && (
+              <section className="rounded-2xl border border-white/10 bg-[#111821]/90 p-5">
+                <h2 className="text-sm font-bold uppercase tracking-wider text-white">
+                  Independent Dealing Ranges (Premium / Discount & Equilibrium)
+                </h2>
+                <div className="mt-4 grid gap-3 sm:grid-cols-2 lg:grid-cols-4">
+                  {(["1MO", "1W", "1D", "4H"] as const).map((tf) => {
+                    const dr = analysis.timeframes?.find((t) => t.timeframe === tf)?.dealingRange;
+                    return (
+                      <div key={tf} className="rounded-xl border border-white/10 bg-[#0b111b] p-3.5 text-xs">
+                        <div className="flex items-center justify-between">
+                          <span className="font-bold text-white">{tf} Range</span>
+                          <span className="rounded bg-white/10 px-2 py-0.5 text-[10px] font-semibold text-amber-200">
+                            {dr ? `${dr.zone}${dr.inOteZone ? " · OTE" : ""}` : "N/A"}
+                          </span>
+                        </div>
+                        {dr ? (
+                          <div className="mt-2 space-y-1 tabular-nums text-slate-300">
+                            <p>High: <strong className="text-white">${fmtPrice(dr.rangeHigh)}</strong></p>
+                            <p>Eq (50%): <strong className="text-amber-200">${fmtPrice(dr.equilibrium)}</strong></p>
+                            <p>Low: <strong className="text-white">${fmtPrice(dr.rangeLow)}</strong></p>
+                            <p className="text-[11px] text-slate-400">Position: {dr.percentInRange}%</p>
+                          </div>
+                        ) : (
+                          <p className="mt-2 text-slate-500">Insufficient swing leg</p>
+                        )}
+                      </div>
+                    );
+                  })}
                 </div>
               </section>
             )}
