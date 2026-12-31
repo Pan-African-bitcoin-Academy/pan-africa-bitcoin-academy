@@ -1,4 +1,6 @@
 import {
+  fetchOandaJson,
+  getOandaConfig,
   normalizeOandaCandles,
   normalizeOandaQuote,
   OANDA_GRANULARITIES,
@@ -6,6 +8,7 @@ import {
   type OandaGranularity,
 } from "./oanda";
 import type { Candle, DataQualityReport, MarketQuote, Timeframe } from "./types";
+import { fetchYahooGoldBundle } from "./yahoo";
 
 const TIMEFRAME_TO_OANDA: Record<Timeframe, OandaGranularity> = {
   "1MO": "M",
@@ -49,30 +52,6 @@ export interface MultiTimeframeMarketBundle {
   quality: DataQualityReport;
 }
 
-async function fetchOandaJson(url: URL, token: string): Promise<unknown> {
-  let response: Response;
-  try {
-    response = await fetch(url, {
-      headers: { Authorization: `Bearer ${token}`, Accept: "application/json" },
-      cache: "no-store",
-      signal: AbortSignal.timeout(12_000),
-    });
-  } catch {
-    throw new OandaProviderError("Unable to reach the OANDA data service.", 502);
-  }
-
-  if (!response.ok) {
-    const statusCode = response.status === 401 || response.status === 403 ? 503 : 502;
-    const message =
-      response.status === 401 || response.status === 403
-        ? "OANDA rejected credentials; verify OANDA_API_TOKEN, OANDA_ACCOUNT_ID, and OANDA_ENVIRONMENT."
-        : `OANDA request failed with HTTP ${response.status}.`;
-    throw new OandaProviderError(message, statusCode);
-  }
-
-  return (await response.json()) as unknown;
-}
-
 function inspectCandleQuality(candles: Candle[], timeframe: Timeframe) {
   let missing = 0;
   let abnormalGaps = 0;
@@ -94,21 +73,20 @@ function inspectCandleQuality(candles: Candle[], timeframe: Timeframe) {
 }
 
 async function fetchFromOanda(timeframes: Timeframe[]): Promise<MultiTimeframeMarketBundle> {
-  const token = process.env.OANDA_API_TOKEN?.trim();
-  const accountId = process.env.OANDA_ACCOUNT_ID?.trim();
-  const environment = process.env.OANDA_ENVIRONMENT?.trim().toLowerCase() || "practice";
-
-  if (!token || !accountId) {
-    throw new OandaProviderError(
-      "DATA UNAVAILABLE: Configure OANDA_API_TOKEN and OANDA_ACCOUNT_ID (or TWELVEDATA_API_KEY) for live XAUUSD data.",
-      503,
-    );
+  let config: ReturnType<typeof getOandaConfig>;
+  try {
+    config = getOandaConfig();
+  } catch (error) {
+    if (error instanceof OandaProviderError && error.statusCode === 503) {
+      throw new OandaProviderError(
+        "DATA UNAVAILABLE: Configure OANDA_API_TOKEN and OANDA_ACCOUNT_ID (or TWELVEDATA_API_KEY) for live XAUUSD data.",
+        503,
+      );
+    }
+    throw error;
   }
 
-  const baseUrl =
-    environment === "live"
-      ? "https://api-fxtrade.oanda.com/v3"
-      : "https://api-fxpractice.oanda.com/v3";
+  const { accountId, environment, baseUrl } = config;
   const account = encodeURIComponent(accountId);
 
   const priceUrl = new URL(`${baseUrl}/accounts/${account}/pricing`);
@@ -120,12 +98,12 @@ async function fetchFromOanda(timeframes: Timeframe[]): Promise<MultiTimeframeMa
     url.searchParams.set("granularity", gran);
     url.searchParams.set("count", String(Math.min(TIMEFRAME_COUNTS[tf], OANDA_GRANULARITIES[gran].count)));
     url.searchParams.set("price", "MBA");
-    const payload = await fetchOandaJson(url, token);
+    const payload = await fetchOandaJson(url);
     return [tf, normalizeOandaCandles(payload)] as const;
   });
 
   const [quotePayload, ...candleEntries] = await Promise.all([
-    fetchOandaJson(priceUrl, token),
+    fetchOandaJson(priceUrl),
     ...candleRequests,
   ]);
 
@@ -175,5 +153,9 @@ async function fetchFromOanda(timeframes: Timeframe[]): Promise<MultiTimeframeMa
 export async function fetchLiveXauusdBundle(
   timeframes: Timeframe[] = ["1MO", "1W", "1D", "4H", "1H", "15M", "5M", "1M"],
 ): Promise<MultiTimeframeMarketBundle> {
-  return fetchFromOanda(timeframes);
+  const hasOanda = Boolean(process.env.OANDA_API_TOKEN?.trim() && process.env.OANDA_ACCOUNT_ID?.trim());
+  if (hasOanda) {
+    return fetchFromOanda(timeframes);
+  }
+  return fetchYahooGoldBundle(timeframes);
 }

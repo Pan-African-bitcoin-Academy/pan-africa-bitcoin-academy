@@ -138,37 +138,80 @@ export function JohnyohannesWorkbench() {
               </p>
             </div>
 
-            <div className="flex flex-wrap items-center gap-2.5">
-              <button
-                type="button"
-                onClick={() => setAutoRefresh((v) => !v)}
-                className={`rounded-xl border px-3.5 py-2 text-xs font-semibold transition ${
-                  autoRefresh
-                    ? "border-emerald-400/30 bg-emerald-400/10 text-emerald-200"
-                    : "border-white/10 bg-slate-900/70 text-slate-300"
-                }`}
-              >
-                Auto-Refresh (15s): {autoRefresh ? "ON" : "OFF"}
-              </button>
-              <button
-                type="button"
-                onClick={() => {
-                  setLoading(true);
-                  void loadAll();
-                }}
-                className="rounded-xl border border-amber-300/30 bg-amber-300/15 px-3.5 py-2 text-xs font-semibold text-amber-100 transition hover:bg-amber-300/25"
-              >
-                {loading ? "Analyzing…" : "Refresh Now"}
-              </button>
-              {bias && (
+            <div className="flex flex-col items-end gap-3">
+              {/* Top-Right Live Gold Price Ticker */}
+              <div className="flex items-center gap-3 rounded-2xl border border-amber-300/25 bg-[#0b111b]/90 px-4 py-2.5 shadow-lg shadow-black/20">
+                <span
+                  className={`h-2.5 w-2.5 rounded-full ${
+                    quote
+                      ? quality?.isRealtime
+                        ? "animate-pulse bg-emerald-400"
+                        : "bg-amber-300"
+                      : loading
+                        ? "animate-pulse bg-slate-400"
+                        : "bg-rose-400"
+                  }`}
+                />
+                <div>
+                  <div className="flex items-center gap-2 text-[11px] font-semibold uppercase tracking-wider text-slate-400">
+                    <span>GOLD {quality?.provider.includes("GC=F") ? "(GC=F)" : "(XAUUSD)"}</span>
+                    <span
+                      className={`rounded px-1.5 py-0.5 text-[10px] ${
+                        quote
+                          ? quality?.isRealtime
+                            ? "bg-emerald-400/15 text-emerald-300"
+                            : "bg-amber-300/15 text-amber-200"
+                          : "bg-rose-400/15 text-rose-300"
+                      }`}
+                    >
+                      {quote ? (quality?.isRealtime ? "LIVE" : "DELAYED") : loading ? "LOADING" : "UNAVAILABLE"}
+                    </span>
+                  </div>
+                  <div className="mt-0.5 flex items-baseline gap-2.5">
+                    <span className="text-2xl font-extrabold tabular-nums text-white sm:text-3xl">
+                      {quote ? `$${fmtPrice(quote.mid)}` : loading ? "…" : "—"}
+                    </span>
+                    {quote && quote.spread > 0 && (
+                      <span className="text-[11px] tabular-nums text-slate-400">
+                        B ${fmtPrice(quote.bid)} / A ${fmtPrice(quote.ask)}
+                      </span>
+                    )}
+                  </div>
+                </div>
+              </div>
+
+              <div className="flex flex-wrap items-center justify-end gap-2.5">
                 <button
                   type="button"
-                  onClick={copyReport}
-                  className="rounded-xl bg-amber-300 px-3.5 py-2 text-xs font-bold text-slate-950 transition hover:bg-amber-200"
+                  onClick={() => setAutoRefresh((v) => !v)}
+                  className={`rounded-xl border px-3.5 py-2 text-xs font-semibold transition ${
+                    autoRefresh
+                      ? "border-emerald-400/30 bg-emerald-400/10 text-emerald-200"
+                      : "border-white/10 bg-slate-900/70 text-slate-300"
+                  }`}
                 >
-                  Copy Daily Report
+                  Auto-Refresh (15s): {autoRefresh ? "ON" : "OFF"}
                 </button>
-              )}
+                <button
+                  type="button"
+                  onClick={() => {
+                    setLoading(true);
+                    void loadAll();
+                  }}
+                  className="rounded-xl border border-amber-300/30 bg-amber-300/15 px-3.5 py-2 text-xs font-semibold text-amber-100 transition hover:bg-amber-300/25"
+                >
+                  {loading ? "Analyzing…" : "Refresh Now"}
+                </button>
+                {bias && (
+                  <button
+                    type="button"
+                    onClick={copyReport}
+                    className="rounded-xl bg-amber-300 px-3.5 py-2 text-xs font-bold text-slate-950 transition hover:bg-amber-200"
+                  >
+                    Copy Daily Report
+                  </button>
+                )}
+              </div>
             </div>
           </div>
 

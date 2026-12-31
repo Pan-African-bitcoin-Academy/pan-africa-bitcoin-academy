@@ -146,7 +146,7 @@ export function normalizeOandaQuote(payload: unknown): OandaQuote {
   };
 }
 
-function getOandaConfig() {
+export function getOandaConfig() {
   const token = process.env.OANDA_API_TOKEN?.trim();
   const accountId = process.env.OANDA_ACCOUNT_ID?.trim();
   const environment = process.env.OANDA_ENVIRONMENT?.trim().toLowerCase() || "practice";
@@ -172,7 +172,7 @@ function getOandaConfig() {
   } as const;
 }
 
-async function fetchOandaJson(url: URL): Promise<unknown> {
+export async function fetchOandaJson(url: URL): Promise<unknown> {
   const config = getOandaConfig();
   let response: Response;
   try {

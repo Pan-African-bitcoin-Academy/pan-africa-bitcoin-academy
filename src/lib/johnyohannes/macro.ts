@@ -1,5 +1,6 @@
 import type { BiasDirection, EconomicEvent, MacroNewsItem, MacroSnapshot } from "./types";
 import { formatEatTimestamp } from "./ict/sessions";
+import { fetchYahooChart } from "./yahoo";
 
 const HIGH_IMPACT_KEYWORDS = [
   "cpi",
@@ -69,6 +70,36 @@ async function fetchDxy(): Promise<MacroSnapshot["dxy"]> {
     }
   }
 
+  // Free fallback: Yahoo Finance DX-Y.NYB
+  try {
+    const yahooDxy = await fetchYahooChart("DX-Y.NYB", "1h", "5d");
+    if (yahooDxy.price !== null && yahooDxy.candles.length >= 2) {
+      const latest = yahooDxy.price;
+      const prev = yahooDxy.candles[0].open;
+      const changePct = prev > 0 ? ((latest - prev) / prev) * 100 : 0;
+      const direction: BiasDirection =
+        changePct > 0.12 ? "BULLISH" : changePct < -0.12 ? "BEARISH" : "NEUTRAL";
+      return {
+        available: true,
+        provider: "Yahoo Finance (DX-Y.NYB)",
+        price: Number(latest.toFixed(3)),
+        changePercent: Number(changePct.toFixed(2)),
+        direction,
+        recentHigh: Math.max(...yahooDxy.candles.map((c) => c.high)),
+        recentLow: Math.min(...yahooDxy.candles.map((c) => c.low)),
+        goldRelation:
+          direction === "BULLISH"
+            ? "OPPOSES_GOLD"
+            : direction === "BEARISH"
+              ? "SUPPORTS_GOLD"
+              : "NEUTRAL",
+        note: `DXY ${direction.toLowerCase()} (${changePct >= 0 ? "+" : ""}${changePct.toFixed(2)}% over 5D).`,
+      };
+    }
+  } catch {
+    // Fall through to unavailable
+  }
+
   return {
     available: false,
     provider: null,
@@ -78,7 +109,7 @@ async function fetchDxy(): Promise<MacroSnapshot["dxy"]> {
     recentHigh: null,
     recentLow: null,
     goldRelation: "UNAVAILABLE",
-    note: "DATA UNAVAILABLE — configure TWELVEDATA_API_KEY for live DXY feed.",
+    note: "DATA UNAVAILABLE — configure TWELVEDATA_API_KEY or check Yahoo Finance DX-Y.NYB.",
   };
 }
 
@@ -102,6 +133,38 @@ async function fetchFredSeries(seriesId: string, apiKey: string) {
 async function fetchYields(): Promise<MacroSnapshot["yields"]> {
   const fredKey = process.env.FRED_API_KEY?.trim();
   if (!fredKey) {
+    // Free fallback: Yahoo Finance ^TNX (US 10Y Treasury Yield)
+    try {
+      const tnx = await fetchYahooChart("^TNX", "1d", "1mo");
+      if (tnx.price !== null && tnx.candles.length >= 2) {
+        const latest = tnx.price;
+        const prev = tnx.candles[tnx.candles.length - 2].close;
+        const changeBps = Math.round((latest - prev) * 100);
+        const direction: MacroSnapshot["yields"]["direction"] =
+          changeBps > 2 ? "RISING" : changeBps < -2 ? "FALLING" : "FLAT";
+        return {
+          available: true,
+          provider: "Yahoo Finance (^TNX)",
+          us2Y: { value: null, changeBps: null, date: null },
+          us10Y: {
+            value: Number(latest.toFixed(2)),
+            changeBps,
+            date: tnx.candles[tnx.candles.length - 1].time.slice(0, 10),
+          },
+          realYield10YTips: { value: null, changeBps: null, date: null },
+          direction,
+          goldImplication:
+            direction === "RISING"
+              ? "US 10Y nominal yield rising (headwind for Gold). Configure FRED_API_KEY for 2Y & 10Y TIPS real yields."
+              : direction === "FALLING"
+                ? "US 10Y nominal yield falling (tailwind for Gold). Configure FRED_API_KEY for 2Y & 10Y TIPS real yields."
+                : "US 10Y nominal yield broadly flat. Configure FRED_API_KEY for 2Y & 10Y TIPS real yields.",
+        };
+      }
+    } catch {
+      // Fall through to unavailable
+    }
+
     return {
       available: false,
       provider: null,
