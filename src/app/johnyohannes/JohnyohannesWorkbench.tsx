@@ -69,6 +69,9 @@ export function JohnyohannesWorkbench() {
   const [copyStatus, setCopyStatus] = useState("");
   const [activeTab, setActiveTab] = useState<"DASHBOARD" | "REPORT" | "HISTORY">("DASHBOARD");
 
+  const [liveQuote, setLiveQuote] = useState<MarketQuote | null>(null);
+  const [liveQuoteProvider, setLiveQuoteProvider] = useState<string | null>(null);
+
   const loadAll = useCallback(async () => {
     try {
       const [analysisRes, historyRes] = await Promise.all([
@@ -77,6 +80,8 @@ export function JohnyohannesWorkbench() {
       ]);
       const analysisJson = (await analysisRes.json()) as AnalysisResponse;
       setAnalysis(analysisJson);
+      if (analysisJson.quote) setLiveQuote(analysisJson.quote);
+      if (analysisJson.quality?.provider) setLiveQuoteProvider(analysisJson.quality.provider);
       if (historyRes.ok) {
         const historyJson = (await historyRes.json()) as HistoryResponse;
         setHistory(historyJson);
@@ -91,17 +96,37 @@ export function JohnyohannesWorkbench() {
     }
   }, []);
 
+  const loadQuoteOnly = useCallback(async () => {
+    try {
+      const res = await fetch("/api/johnyohannes/quote", { cache: "no-store" });
+      if (!res.ok) return;
+      const data = (await res.json()) as { status?: string; provider?: string; quote?: MarketQuote };
+      if (data.status === "LIVE" && data.quote) {
+        setLiveQuote(data.quote);
+        if (data.provider) setLiveQuoteProvider(data.provider);
+      }
+    } catch {
+      // Keep last known quote
+    }
+  }, []);
+
   useEffect(() => {
     void loadAll();
   }, [loadAll]);
 
   useEffect(() => {
     if (!autoRefresh) return;
-    const timer = setInterval(() => {
+    const quoteTimer = setInterval(() => {
+      void loadQuoteOnly();
+    }, 3_000);
+    const analysisTimer = setInterval(() => {
       void loadAll();
-    }, 15_000);
-    return () => clearInterval(timer);
-  }, [autoRefresh, loadAll]);
+    }, 30_000);
+    return () => {
+      clearInterval(quoteTimer);
+      clearInterval(analysisTimer);
+    };
+  }, [autoRefresh, loadAll, loadQuoteOnly]);
 
   const copyReport = async () => {
     if (!analysis?.bias?.formattedReport) return;
@@ -114,8 +139,10 @@ export function JohnyohannesWorkbench() {
   };
 
   const bias = analysis?.bias;
-  const quote = analysis?.quote;
+  const quote = liveQuote ?? analysis?.quote;
   const quality = analysis?.quality;
+  const quoteIsRealtime = quote?.isRealtime ?? quality?.isRealtime ?? false;
+  const quoteProviderLabel = liveQuoteProvider ?? quality?.provider ?? "";
   const macro = analysis?.macro;
   const sessions = analysis?.sessions;
   const dealingRange = analysis?.primaryDealingRange;
@@ -144,7 +171,7 @@ export function JohnyohannesWorkbench() {
                 <span
                   className={`h-2.5 w-2.5 rounded-full ${
                     quote
-                      ? quality?.isRealtime
+                      ? quoteIsRealtime
                         ? "animate-pulse bg-emerald-400"
                         : "bg-amber-300"
                       : loading
@@ -154,17 +181,17 @@ export function JohnyohannesWorkbench() {
                 />
                 <div>
                   <div className="flex items-center gap-2 text-[11px] font-semibold uppercase tracking-wider text-slate-400">
-                    <span>GOLD {quality?.provider.includes("GC=F") ? "(GC=F)" : "(XAUUSD)"}</span>
+                    <span>GOLD {quoteProviderLabel.includes("GC=F") && !quoteProviderLabel.includes("Swissquote") ? "(GC=F)" : "(XAUUSD)"}</span>
                     <span
                       className={`rounded px-1.5 py-0.5 text-[10px] ${
                         quote
-                          ? quality?.isRealtime
+                          ? quoteIsRealtime
                             ? "bg-emerald-400/15 text-emerald-300"
                             : "bg-amber-300/15 text-amber-200"
                           : "bg-rose-400/15 text-rose-300"
                       }`}
                     >
-                      {quote ? (quality?.isRealtime ? "LIVE" : "DELAYED") : loading ? "LOADING" : "UNAVAILABLE"}
+                      {quote ? (quoteIsRealtime ? "LIVE · 3s" : "DELAYED") : loading ? "LOADING" : "UNAVAILABLE"}
                     </span>
                   </div>
                   <div className="mt-0.5 flex items-baseline gap-2.5">
@@ -190,7 +217,7 @@ export function JohnyohannesWorkbench() {
                       : "border-white/10 bg-slate-900/70 text-slate-300"
                   }`}
                 >
-                  Auto-Refresh (15s): {autoRefresh ? "ON" : "OFF"}
+                  Auto-Refresh (3s/30s): {autoRefresh ? "ON" : "OFF"}
                 </button>
                 <button
                   type="button"

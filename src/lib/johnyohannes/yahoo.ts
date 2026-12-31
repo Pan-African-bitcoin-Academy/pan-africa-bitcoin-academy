@@ -1,5 +1,6 @@
 import type { Candle, DataQualityReport, MarketQuote, Timeframe } from "./types";
 import type { MultiTimeframeMarketBundle } from "./marketProvider";
+import { fetchSwissquoteXauusdQuote } from "./swissquote";
 
 interface YahooChartResponse {
   chart?: {
@@ -178,29 +179,43 @@ export async function fetchYahooGoldBundle(
   }
 
   const ref = map["1M"] ?? map["15M"] ?? map["1H"] ?? map["1D"];
-  if (!ref || ref.price === null || ref.marketTimeMs === null) {
-    throw new Error("Yahoo Finance returned no live Gold (GC=F) quote.");
+  let liveQuote: MarketQuote | null = null;
+  let quoteProviderNote = "Yahoo Finance (COMEX Gold Futures GC=F)";
+
+  try {
+    const sq = await fetchSwissquoteXauusdQuote();
+    liveQuote = sq.quote;
+    quoteProviderNote = `${sq.provider} (Spot XAU/USD) + Yahoo Finance (GC=F candles)`;
+  } catch {
+    // Fall back to Yahoo GC=F quote
+  }
+
+  if (!liveQuote) {
+    if (!ref || ref.price === null || ref.marketTimeMs === null) {
+      throw new Error("No live Gold quote returned from Swissquote or Yahoo Finance.");
+    }
+    const quoteAgeMs = Math.max(0, Date.now() - ref.marketTimeMs);
+    const quoteIsStale = quoteAgeMs > 180_000;
+    liveQuote = {
+      bid: ref.price,
+      ask: ref.price,
+      mid: ref.price,
+      spread: 0,
+      time: new Date(ref.marketTimeMs).toISOString(),
+      status: quoteIsStale ? "delayed_or_closed" : "tradeable",
+      isRealtime: !quoteIsStale,
+    };
   }
 
   const now = Date.now();
-  const quoteTimeIso = new Date(ref.marketTimeMs).toISOString();
-  const quoteAgeMs = Math.max(0, now - ref.marketTimeMs);
-  const quoteIsStale = quoteAgeMs > 180_000;
-
-  const quote: MarketQuote = {
-    bid: ref.price,
-    ask: ref.price,
-    mid: ref.price,
-    spread: 0,
-    time: quoteTimeIso,
-    status: quoteIsStale ? "delayed_or_closed" : "tradeable",
-    isRealtime: !quoteIsStale,
-  };
+  const quoteAgeMs = Math.max(0, now - Date.parse(liveQuote.time));
+  const quoteIsStale = !liveQuote.isRealtime;
+  const quote = liveQuote;
 
   const latest1M = candlesByTimeframe["1M"]?.slice(-1)[0]?.time ?? candlesByTimeframe["15M"]?.slice(-1)[0]?.time ?? null;
 
   const quality: DataQualityReport = {
-    provider: "Yahoo Finance (COMEX Gold Futures GC=F)",
+    provider: quoteProviderNote,
     environment: "free-public-feed",
     isRealtime: !quoteIsStale,
     lastSuccessfulUpdate: new Date(now).toISOString(),
@@ -209,10 +224,10 @@ export async function fetchYahooGoldBundle(
     quoteIsStale,
     missingCandlesDetected: 0,
     abnormalGapsDetected: 0,
-    tickVolumeNote: "COMEX GC=F futures volume; futures price may differ slightly from spot XAUUSD by basis.",
+    tickVolumeNote: "COMEX GC=F futures candle volume; live spot quote from Swissquote XAU/USD may differ slightly from futures candles by basis.",
     warnings: [
-      "Using free Yahoo Finance COMEX Gold Futures (GC=F) feed because OANDA credentials are not configured.",
-      ...(quoteIsStale ? ["Quote is older than 3 minutes (market may be closed or feed delayed)."] : []),
+      "Live spot XAU/USD quote is from Swissquote; historical OHLCV candles are COMEX GC=F from Yahoo Finance (configure OANDA for unified spot quote + candles).",
+      ...(quoteIsStale ? ["Quote is older than 2 minutes (market may be closed or feed delayed)."] : []),
     ],
   };
 
