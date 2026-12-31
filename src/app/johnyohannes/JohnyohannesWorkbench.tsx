@@ -96,8 +96,16 @@ export function JohnyohannesWorkbench() {
       ]);
       const analysisJson = (await analysisRes.json()) as AnalysisResponse;
       setAnalysis(analysisJson);
-      if (analysisJson.quote) setLiveQuote(analysisJson.quote);
-      if (analysisJson.quality?.provider) setLiveQuoteProvider(analysisJson.quality.provider);
+      const spotRef = analysisJson.quality?.spotReference;
+      if (spotRef?.quote) {
+        setLiveQuote(spotRef.quote);
+        setLiveQuoteProvider(spotRef.provider);
+      } else if (analysisJson.quote) {
+        setLiveQuote((prev) => (prev?.isRealtime ? prev : analysisJson.quote!));
+        if (analysisJson.quality?.provider) {
+          setLiveQuoteProvider((prev) => prev ?? analysisJson.quality!.provider);
+        }
+      }
       if (historyRes.ok) {
         const historyJson = (await historyRes.json()) as HistoryResponse;
         setHistory(historyJson);
@@ -642,6 +650,50 @@ export function JohnyohannesWorkbench() {
                           <span className="text-slate-200">{pool.label}</span>
                           <span className="tabular-nums font-semibold text-white">${fmtPrice(pool.price)}</span>
                           <span className="text-[11px] text-slate-400">{pool.status}</span>
+                        </div>
+                      ))}
+                  </div>
+                </div>
+              </section>
+            )}
+
+            {/* D. Important Actionable ICT Levels (FVGs & Order Blocks) */}
+            {analysis?.timeframes && (
+              <section className="rounded-2xl border border-white/10 bg-[#111821]/90 p-5">
+                <h2 className="text-sm font-bold uppercase tracking-wider text-white">
+                  Actionable ICT Levels (Nearby FVGs & Order Blocks)
+                </h2>
+                <p className="mt-1 text-xs text-slate-400">
+                  Filtered to Immediately Actionable (&le;2.5%) and Relevant HTF (&le;8%) zones; distant historical gaps excluded.
+                </p>
+                <div className="mt-4 grid gap-4 lg:grid-cols-2">
+                  <div className="space-y-2 text-xs">
+                    <p className="font-semibold text-emerald-300">Nearby Bullish Arrays (Support / IRL)</p>
+                    {analysis.timeframes
+                      .flatMap((t) => t.fvgs)
+                      .filter((f) => f.type.startsWith("BULLISH") && f.relevance !== "DISTANT_HISTORICAL")
+                      .sort((a, b) => Math.abs(a.distanceFromPrice) - Math.abs(b.distanceFromPrice))
+                      .slice(0, 5)
+                      .map((f) => (
+                        <div key={f.id} className="flex items-center justify-between rounded-lg bg-[#0b111b] px-3 py-2">
+                          <span className="font-semibold text-emerald-200">{f.timeframe} {f.type.replace("_", " ")}</span>
+                          <span className="tabular-nums text-white">${fmtPrice(f.lower)} – ${fmtPrice(f.upper)} (CE ${fmtPrice(f.consequentEncroachment)})</span>
+                          <span className="text-[11px] text-slate-400">{f.relevance === "IMMEDIATELY_ACTIONABLE" ? "ACTIONABLE" : "HTF"}</span>
+                        </div>
+                      ))}
+                  </div>
+                  <div className="space-y-2 text-xs">
+                    <p className="font-semibold text-rose-300">Nearby Bearish Arrays (Resistance / IRL)</p>
+                    {analysis.timeframes
+                      .flatMap((t) => t.fvgs)
+                      .filter((f) => f.type.startsWith("BEARISH") && f.relevance !== "DISTANT_HISTORICAL")
+                      .sort((a, b) => Math.abs(a.distanceFromPrice) - Math.abs(b.distanceFromPrice))
+                      .slice(0, 5)
+                      .map((f) => (
+                        <div key={f.id} className="flex items-center justify-between rounded-lg bg-[#0b111b] px-3 py-2">
+                          <span className="font-semibold text-rose-200">{f.timeframe} {f.type.replace("_", " ")}</span>
+                          <span className="tabular-nums text-white">${fmtPrice(f.lower)} – ${fmtPrice(f.upper)} (CE ${fmtPrice(f.consequentEncroachment)})</span>
+                          <span className="text-[11px] text-slate-400">{f.relevance === "IMMEDIATELY_ACTIONABLE" ? "ACTIONABLE" : "HTF"}</span>
                         </div>
                       ))}
                   </div>

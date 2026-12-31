@@ -192,6 +192,9 @@ export interface TimeframeAnalysis {
   dealingRange: DealingRange | null;
   previousPeriodHigh: number | null;
   previousPeriodLow: number | null;
+  previousPeriodClose?: number | null;
+  priorToPreviousHigh?: number | null;
+  priorToPreviousLow?: number | null;
   currentPeriodOpen: number | null;
   notes: string[];
 }

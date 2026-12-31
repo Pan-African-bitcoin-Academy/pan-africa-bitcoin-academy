@@ -49,6 +49,7 @@ export async function GET(request: NextRequest) {
 
       const closed = candles.filter((c) => c.complete);
       const prevCandle = closed.length >= 1 ? closed[closed.length - 1] : null;
+      const priorCandle = closed.length >= 2 ? closed[closed.length - 2] : null;
       const curCandle = candles.length >= 1 ? candles[candles.length - 1] : null;
 
       return {
@@ -65,6 +66,9 @@ export async function GET(request: NextRequest) {
         dealingRange,
         previousPeriodHigh: prevCandle?.high ?? null,
         previousPeriodLow: prevCandle?.low ?? null,
+        previousPeriodClose: prevCandle?.close ?? null,
+        priorToPreviousHigh: priorCandle?.high ?? null,
+        priorToPreviousLow: priorCandle?.low ?? null,
         currentPeriodOpen: curCandle?.open ?? null,
         notes: [],
       };

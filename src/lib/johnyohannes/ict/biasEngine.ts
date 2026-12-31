@@ -94,14 +94,34 @@ export function computeDirectionalBias(params: {
     );
   }
 
-  // ICT Daily Bias rule: Previous Daily Candle Close vs Prior PDH/PDL (Continuation vs Sweep/Reversal)
-  if (daily?.previousPeriodHigh != null && daily.previousPeriodLow != null && daily.currentPeriodOpen != null) {
-    if (daily.currentPeriodOpen > daily.previousPeriodHigh) {
+  // ICT Daily Candle Profile: Previous Daily Close vs Prior Day High/Low (Continuation vs Sweep/Rejection)
+  if (
+    daily?.previousPeriodHigh != null &&
+    daily.previousPeriodLow != null &&
+    daily.previousPeriodClose != null &&
+    daily.priorToPreviousHigh != null &&
+    daily.priorToPreviousLow != null
+  ) {
+    if (daily.previousPeriodClose > daily.priorToPreviousHigh) {
       bullWeight += 0.75;
-      topReasons.push(`Daily opened/closed above prior range high (${daily.previousPeriodHigh.toFixed(2)}), supporting bullish continuation.`);
-    } else if (daily.currentPeriodOpen < daily.previousPeriodLow) {
+      topReasons.push(
+        `Prior daily candle closed above previous PDH (${daily.priorToPreviousHigh.toFixed(2)}), confirming bullish expansion.`,
+      );
+    } else if (daily.previousPeriodHigh > daily.priorToPreviousHigh && daily.previousPeriodClose < daily.priorToPreviousHigh) {
       bearWeight += 0.75;
-      topReasons.push(`Daily opened/closed below prior range low (${daily.previousPeriodLow.toFixed(2)}), supporting bearish continuation.`);
+      topReasons.push(
+        `Prior daily candle swept PDH (${daily.priorToPreviousHigh.toFixed(2)}) and closed back inside — bearish sweep profile.`,
+      );
+    } else if (daily.previousPeriodClose < daily.priorToPreviousLow) {
+      bearWeight += 0.75;
+      topReasons.push(
+        `Prior daily candle closed below previous PDL (${daily.priorToPreviousLow.toFixed(2)}), confirming bearish expansion.`,
+      );
+    } else if (daily.previousPeriodLow < daily.priorToPreviousLow && daily.previousPeriodClose > daily.priorToPreviousLow) {
+      bullWeight += 0.75;
+      topReasons.push(
+        `Prior daily candle swept PDL (${daily.priorToPreviousLow.toFixed(2)}) and closed back inside — bullish sweep profile.`,
+      );
     }
   }
 
@@ -186,6 +206,27 @@ export function computeDirectionalBias(params: {
   const keyBearishFvg = allFvgs.find((f) => f.type === "BEARISH_FVG" && f.upper >= currentPrice);
   const keyBullishOb = allPdArrays.find((p) => p.direction === "BULLISH" && p.kind === "ORDER_BLOCK");
   const keyBearishOb = allPdArrays.find((p) => p.direction === "BEARISH" && p.kind === "ORDER_BLOCK");
+
+  // IRL <-> ERL & Premium/Discount Confluence Adjustment
+  const insideBullishIrl =
+    keyBullishFvg?.relevance === "IMMEDIATELY_ACTIONABLE" &&
+    currentPrice >= keyBullishFvg.lower &&
+    currentPrice <= keyBullishFvg.upper;
+  const insideBearishIrl =
+    keyBearishFvg?.relevance === "IMMEDIATELY_ACTIONABLE" &&
+    currentPrice >= keyBearishFvg.lower &&
+    currentPrice <= keyBearishFvg.upper;
+
+  if (primaryDealingRange?.zone === "DISCOUNT" && insideBullishIrl && primaryBias === "BULLISH") {
+    topReasons.push(
+      `High-confluence IRL reaction: price is inside actionable ${keyBullishFvg!.timeframe} Bullish FVG in ${primaryDealingRange.inOteZone ? "OTE" : "Discount"}.`,
+    );
+  }
+  if (primaryDealingRange?.zone === "PREMIUM" && insideBearishIrl && primaryBias === "BEARISH") {
+    topReasons.push(
+      `High-confluence IRL reaction: price is inside actionable ${keyBearishFvg!.timeframe} Bearish FVG in ${primaryDealingRange.inOteZone ? "OTE" : "Premium"}.`,
+    );
+  }
 
   // Draw on Liquidity & Next Likely Price Destination
   const dolDirection: DirectionalBiasResult["drawOnLiquidity"]["direction"] =
@@ -282,10 +323,29 @@ export function computeDirectionalBias(params: {
         ? bearishInvalidation
         : null;
 
+  // ICT Time & Price Setup Readiness (Kill Zone + P/D Zone + Intraday Alignment)
+  const inPrimeKillZone =
+    sessions.activeKillZone === "LONDON_KILL_ZONE" ||
+    sessions.activeKillZone === "NY_KILL_ZONE" ||
+    sessions.activeKillZone === "NY_AM";
+  const goodPricingZone =
+    (primaryBias === "BULLISH" && primaryDealingRange?.zone !== "PREMIUM") ||
+    (primaryBias === "BEARISH" && primaryDealingRange?.zone !== "DISCOUNT");
+
+  if (primaryBias === "BULLISH" && primaryDealingRange?.zone === "PREMIUM") {
+    conflicts.push(
+      `Bullish bias but price is in Premium (${primaryDealingRange.percentInRange}%) — wait for Discount/OTE retracement before chasing.`,
+    );
+  } else if (primaryBias === "BEARISH" && primaryDealingRange?.zone === "DISCOUNT") {
+    conflicts.push(
+      `Bearish bias but price is in Discount (${primaryDealingRange.percentInRange}%) — wait for Premium/OTE retracement before chasing.`,
+    );
+  }
+
   const tradingCondition: DirectionalBiasResult["tradingCondition"] =
     primaryBias === "NEUTRAL"
       ? "NO_CLEAR_EDGE"
-      : confidence === "HIGH" && intradayAligned
+      : confidence !== "LOW" && intradayAligned && goodPricingZone && inPrimeKillZone
         ? "MONITOR_SETUP"
         : "WAIT_FOR_CONFIRMATION";
 
