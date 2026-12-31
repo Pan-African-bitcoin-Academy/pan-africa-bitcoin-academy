@@ -196,6 +196,15 @@ export function detectPDArrays(
         event.direction === "BULLISH" ? l.close < lower : l.close > upper,
       );
       const tested = later.some((l) => l.low <= upper && l.high >= lower);
+      const producedFvg = fvgs.some((f) => Math.abs(Date.parse(f.formationTime) - Date.parse(event.time)) <= 3 * 86_400_000);
+      const rel = classifyRelevance(currentPrice, lower, upper, midpoint);
+
+      let obScore = 35;
+      if (timeframe === "1D" || timeframe === "4H") obScore += 20;
+      else if (timeframe === "1W" || timeframe === "1MO" || timeframe === "1H") obScore += 15;
+      if (producedFvg) obScore += 20;
+      if (!tested) obScore += 15;
+      if (rel.relevance === "IMMEDIATELY_ACTIONABLE") obScore += 10;
 
       if (broken) {
         arrays.push({
@@ -208,9 +217,10 @@ export function detectPDArrays(
           formationTime: c.time,
           timeframe,
           mitigationStatus: "UNMITIGATED",
-          justification: `Failed ${event.direction.toLowerCase()} order block after close through [${lower.toFixed(2)} - ${upper.toFixed(2)}].`,
+          justification: `Failed ${event.direction.toLowerCase()} order block after close through [${lower.toFixed(2)} - ${upper.toFixed(2)}]${producedFvg ? " with FVG" : ""}.`,
           distanceFromPrice: Number((currentPrice - midpoint).toFixed(2)),
-          ...classifyRelevance(currentPrice, lower, upper, midpoint),
+          ...rel,
+          qualityScore: Math.min(100, obScore),
         });
       } else {
         arrays.push({
@@ -223,9 +233,10 @@ export function detectPDArrays(
           formationTime: c.time,
           timeframe,
           mitigationStatus: tested ? "TESTED" : "UNMITIGATED",
-          justification: `Last opposing candle prior to ${event.kind} at ${event.price.toFixed(2)}.`,
+          justification: `Last opposing candle prior to ${event.kind} at ${event.price.toFixed(2)}${producedFvg ? " (with FVG displacement)" : ""}.`,
           distanceFromPrice: Number((currentPrice - midpoint).toFixed(2)),
-          ...classifyRelevance(currentPrice, lower, upper, midpoint),
+          ...rel,
+          qualityScore: Math.min(100, obScore),
         });
       }
       break;

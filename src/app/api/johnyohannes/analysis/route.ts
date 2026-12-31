@@ -139,7 +139,7 @@ export async function GET(request: NextRequest) {
       regime,
     });
 
-    // SMT Divergence check between Gold (1D/4H) and DXY (inverse correlation)
+    // SMT Divergence checks: Gold vs DXY (inverse) & Gold vs Silver (positive correlation)
     if (macro.dxy.available && dailyAnalysis) {
       if (dailyAnalysis.direction === "BULLISH" && macro.dxy.direction === "BULLISH") {
         macro.dxy.smtDivergence =
@@ -149,6 +149,34 @@ export async function GET(request: NextRequest) {
           "SMT Divergence: Both Gold (1D) and DXY are printing bearish structure — conflicting inverse correlation.";
       } else {
         macro.dxy.smtDivergence = null;
+      }
+    }
+
+    if (macro.silverSmt?.available && dailyAnalysis) {
+      const goldHighs = dailyAnalysis.swings.filter((s) => s.type === "HIGH").slice(-2);
+      const goldLows = dailyAnalysis.swings.filter((s) => s.type === "LOW").slice(-2);
+      const goldMadeHH = goldHighs.length === 2 ? goldHighs[1].price > goldHighs[0].price : false;
+      const goldMadeLL = goldLows.length === 2 ? goldLows[1].price < goldLows[0].price : false;
+
+      const gold4HHighs = fourHourAnalysis?.swings.filter((s) => s.type === "HIGH").slice(-2) ?? [];
+      const gold4HLows = fourHourAnalysis?.swings.filter((s) => s.type === "LOW").slice(-2) ?? [];
+      const gold4HHH = gold4HHighs.length === 2 ? gold4HHighs[1].price > gold4HHighs[0].price : false;
+      const gold4HLL = gold4HLows.length === 2 ? gold4HLows[1].price < gold4HLows[0].price : false;
+
+      if (goldMadeLL && macro.silverSmt.madeLowerLow === false) {
+        macro.silverSmt.divergence =
+          "Bullish Silver SMT (1D): Gold printed a lower low while Silver (SI=F) held a higher low — selling pressure may be weakening.";
+      } else if (goldMadeHH && macro.silverSmt.madeHigherHigh === false) {
+        macro.silverSmt.divergence =
+          "Bearish Silver SMT (1D): Gold printed a higher high while Silver (SI=F) failed to confirm — upside momentum divergence.";
+      } else if (gold4HLL && macro.silverSmt.madeLowerLow4H === false) {
+        macro.silverSmt.divergence =
+          "Bullish Silver SMT (4H): Gold swept a 4H lower low while Silver (SI=F) held a higher low — intraday accumulation clue.";
+      } else if (gold4HHH && macro.silverSmt.madeHigherHigh4H === false) {
+        macro.silverSmt.divergence =
+          "Bearish Silver SMT (4H): Gold swept a 4H higher high while Silver (SI=F) held a lower high — intraday distribution clue.";
+      } else {
+        macro.silverSmt.divergence = null;
       }
     }
 

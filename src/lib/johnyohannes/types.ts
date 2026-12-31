@@ -319,6 +319,11 @@ export interface MacroSnapshot {
   silverSmt?: {
     available: boolean;
     silverPrice: number | null;
+    direction?: BiasDirection;
+    madeHigherHigh?: boolean;
+    madeLowerLow?: boolean;
+    madeHigherHigh4H?: boolean;
+    madeLowerLow4H?: boolean;
     divergence: string | null;
   };
   news: {

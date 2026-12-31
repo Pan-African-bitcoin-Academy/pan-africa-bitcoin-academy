@@ -401,11 +401,29 @@ async function fetchFinancialNews(): Promise<MacroSnapshot["news"]> {
 
 async function fetchSilverReference(): Promise<MacroSnapshot["silverSmt"]> {
   try {
-    const silver = await fetchYahooChart("SI=F", "1d", "1mo");
-    if (silver.price !== null) {
+    const [silver1D, silver1H] = await Promise.all([
+      fetchYahooChart("SI=F", "1d", "3mo"),
+      fetchYahooChart("SI=F", "1h", "1mo"),
+    ]);
+    if (silver1D.price !== null) {
+      const swings1D = detectSwingPoints(silver1D.candles, "1D");
+      const structure1D = detectMarketStructure(silver1D.candles, swings1D, "1D");
+      const highs1D = swings1D.filter((s) => s.type === "HIGH").slice(-2);
+      const lows1D = swings1D.filter((s) => s.type === "LOW").slice(-2);
+
+      const silver4H = aggregateHourlyTo4H(silver1H.candles);
+      const swings4H = detectSwingPoints(silver4H, "4H");
+      const highs4H = swings4H.filter((s) => s.type === "HIGH").slice(-2);
+      const lows4H = swings4H.filter((s) => s.type === "LOW").slice(-2);
+
       return {
         available: true,
-        silverPrice: Number(silver.price.toFixed(3)),
+        silverPrice: Number(silver1D.price.toFixed(3)),
+        direction: structure1D.direction,
+        madeHigherHigh: highs1D.length === 2 ? highs1D[1].price > highs1D[0].price : undefined,
+        madeLowerLow: lows1D.length === 2 ? lows1D[1].price < lows1D[0].price : undefined,
+        madeHigherHigh4H: highs4H.length === 2 ? highs4H[1].price > highs4H[0].price : undefined,
+        madeLowerLow4H: lows4H.length === 2 ? lows4H[1].price < lows4H[0].price : undefined,
         divergence: null,
       };
     }

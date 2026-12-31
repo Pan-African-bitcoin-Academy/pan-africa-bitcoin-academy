@@ -786,9 +786,15 @@ export function JohnyohannesWorkbench() {
                         : macro.calendar.note}
                     </p>
                     {macro.silverSmt?.available && macro.silverSmt.silverPrice != null && (
-                      <p className="mt-1 text-[11px] text-slate-300">
-                        Silver (SI=F) Reference: ${fmtPrice(macro.silverSmt.silverPrice)}
-                      </p>
+                      <div className="mt-1 space-y-0.5 text-[11px]">
+                        <p className="text-slate-300">
+                          Silver (SI=F) Reference: ${fmtPrice(macro.silverSmt.silverPrice)}
+                          {macro.silverSmt.direction ? ` (${macro.silverSmt.direction})` : ""}
+                        </p>
+                        {macro.silverSmt.divergence && (
+                          <p className="text-amber-200">{macro.silverSmt.divergence}</p>
+                        )}
+                      </div>
                     )}
                     {macro.calendar.events.length > 0 && (
                       <div className="mt-2 max-h-28 space-y-1 overflow-y-auto border-t border-white/10 pt-2">

@@ -57,6 +57,12 @@ function evaluatePoolStatus(
   return { status, sweepCandle, reclaimed, closedBeyond };
 }
 
+function getEqualLevelTolerance(tf: Timeframe): number {
+  if (tf === "1D" || tf === "1W" || tf === "1MO") return 0.0015;
+  if (tf === "4H") return 0.0008;
+  return 0.0005;
+}
+
 function detectEqualLevels(
   swings: SwingPoint[],
   type: "HIGH" | "LOW",
@@ -214,11 +220,12 @@ export function detectLiquidityPools(params: {
 
   for (const { tf, candles } of timeframesToScan) {
     const swings = swingsByTimeframe[tf] ?? [];
-    for (const eqHigh of detectEqualLevels(swings, "HIGH")) {
+    const tol = getEqualLevelTolerance(tf);
+    for (const eqHigh of detectEqualLevels(swings, "HIGH", tol)) {
       const level = Math.max(eqHigh[0].price, eqHigh[1].price);
       addPool("BSL", "EQUAL_HIGHS", `${tf} Equal Highs (EQH)`, level, eqHigh[1].time, tf, candles);
     }
-    for (const eqLow of detectEqualLevels(swings, "LOW")) {
+    for (const eqLow of detectEqualLevels(swings, "LOW", tol)) {
       const level = Math.min(eqLow[0].price, eqLow[1].price);
       addPool("SSL", "EQUAL_LOWS", `${tf} Equal Lows (EQL)`, level, eqLow[1].time, tf, candles);
     }
@@ -241,12 +248,19 @@ export function detectLiquidityPools(params: {
     }
   }
 
+  // Score untouched pools by combining institutional priorityRank and proximity
+  const rankPoolScore = (p: LiquidityPool) => {
+    const distPct = Math.abs(p.distancePercent);
+    const priority = p.priorityRank ?? 50;
+    return priority - distPct * 12;
+  };
+
   const untouchedBsl = pools
     .filter((p) => p.side === "BSL" && p.price > currentPrice && p.status === "UNTOUCHED")
-    .sort((a, b) => a.price - b.price);
+    .sort((a, b) => rankPoolScore(b) - rankPoolScore(a));
   const untouchedSsl = pools
     .filter((p) => p.side === "SSL" && p.price < currentPrice && p.status === "UNTOUCHED")
-    .sort((a, b) => b.price - a.price);
+    .sort((a, b) => rankPoolScore(b) - rankPoolScore(a));
 
   return {
     pools,

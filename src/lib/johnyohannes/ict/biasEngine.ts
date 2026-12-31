@@ -77,15 +77,27 @@ export function computeDirectionalBias(params: {
 
   let bullWeight = 0;
   let bearWeight = 0;
+  let intradayBullWeight = 0;
+  let intradayBearWeight = 0;
   const topReasons: string[] = [];
   const conflicts: string[] = [];
 
   for (const tfAnalysis of timeframes) {
     const w = TF_WEIGHTS[tfAnalysis.timeframe];
     if (w <= 0) continue;
-    if (tfAnalysis.direction === "BULLISH") bullWeight += w;
-    else if (tfAnalysis.direction === "BEARISH") bearWeight += w;
+    const isHtf = tfAnalysis.timeframe === "1MO" || tfAnalysis.timeframe === "1W" || tfAnalysis.timeframe === "1D";
+    if (isHtf) {
+      if (tfAnalysis.direction === "BULLISH") bullWeight += w;
+      else if (tfAnalysis.direction === "BEARISH") bearWeight += w;
+    } else {
+      if (tfAnalysis.direction === "BULLISH") intradayBullWeight += w;
+      else if (tfAnalysis.direction === "BEARISH") intradayBearWeight += w;
+    }
   }
+
+  // Cap combined intraday (4H/1H/30M/15M) contribution at 2.0 so LTFs never override 1W+1D
+  bullWeight += Math.min(2.0, intradayBullWeight);
+  bearWeight += Math.min(2.0, intradayBearWeight);
 
   // Higher-timeframe conflict check (Monthly/Weekly/Daily)
   const htfDirs = [monthly?.direction, weekly?.direction, daily?.direction].filter(
@@ -144,6 +156,16 @@ export function computeDirectionalBias(params: {
         `Buy-side liquidity (${latestSweep.label} at ${latestSweep.levelSwept.toFixed(2)}) was swept and followed by a bearish MSS.`,
       );
     }
+  }
+
+  // SMT Divergence supporting evidence (Gold vs Silver & Gold vs DXY — never standalone signal)
+  if (macro.silverSmt?.divergence) {
+    topReasons.push(macro.silverSmt.divergence);
+    if (macro.silverSmt.divergence.startsWith("Bullish Silver SMT")) bullWeight += 0.5;
+    else if (macro.silverSmt.divergence.startsWith("Bearish Silver SMT")) bearWeight += 0.5;
+  }
+  if (macro.dxy.smtDivergence) {
+    conflicts.push(macro.dxy.smtDivergence);
   }
 
   // Macro alignment (only when live macro data is available)
