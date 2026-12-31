@@ -192,8 +192,10 @@ export interface DealingRange {
   timeframe: Timeframe;
   rangeHigh: number;
   rangeHighTime: string;
+  rangeHighTier?: SwingPoint["tier"];
   rangeLow: number;
   rangeLowTime: string;
+  rangeLowTier?: SwingPoint["tier"];
   equilibrium: number;
   oteBullishZone: { low: number; high: number };
   oteBearishZone: { low: number; high: number };
@@ -204,6 +206,17 @@ export interface DealingRange {
   distanceToEquilibrium: number;
   bullishArraysInDiscount: number;
   bearishArraysInPremium: number;
+  legDirection?: "BULLISH_LEG" | "BEARISH_LEG";
+  legClassification?:
+    | "BULLISH_EXPANSION_LEG"
+    | "BULLISH_RETRACEMENT_LEG"
+    | "BEARISH_EXPANSION_LEG"
+    | "BEARISH_RETRACEMENT_LEG"
+    | "INTERNAL_RANGE";
+  highViolated?: boolean;
+  lowViolated?: boolean;
+  isValid?: boolean;
+  selectionReason?: string;
 }
 
 export interface TimeframeAnalysis {

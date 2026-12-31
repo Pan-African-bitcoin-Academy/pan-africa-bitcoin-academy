@@ -1,4 +1,5 @@
 import type {
+  BiasDirection,
   DealingRange,
   FairValueGap,
   PDArray,
@@ -12,8 +13,10 @@ export function computeDealingRange(params: {
   currentPrice: number;
   fvgs: FairValueGap[];
   pdArrays: PDArray[];
+  parentDirection?: BiasDirection;
+  parentRange?: { high: number; low: number } | null;
 }): DealingRange | null {
-  const { timeframe, swings, currentPrice, fvgs, pdArrays } = params;
+  const { timeframe, swings, currentPrice, fvgs, pdArrays, parentDirection, parentRange } = params;
   const sigHighs = swings.filter((s) => s.type === "HIGH" && s.tier !== "SHORT_TERM");
   const sigLows = swings.filter((s) => s.type === "LOW" && s.tier !== "SHORT_TERM");
 
@@ -25,20 +28,61 @@ export function computeDealingRange(params: {
   // If price is outside the very latest pair, step back to the most recent significant leg that brackets price.
   let rangeHighSwing = highs[highs.length - 1];
   let rangeLowSwing = lows[lows.length - 1];
+  let steppedBack = false;
 
   if (currentPrice > rangeHighSwing.price) {
     const bracketingHigh = [...highs].reverse().find((h) => h.price >= currentPrice);
-    if (bracketingHigh) rangeHighSwing = bracketingHigh;
+    if (bracketingHigh) {
+      rangeHighSwing = bracketingHigh;
+      steppedBack = true;
+    }
   }
   if (currentPrice < rangeLowSwing.price) {
     const bracketingLow = [...lows].reverse().find((l) => l.price <= currentPrice);
-    if (bracketingLow) rangeLowSwing = bracketingLow;
+    if (bracketingLow) {
+      rangeLowSwing = bracketingLow;
+      steppedBack = true;
+    }
   }
 
   if (rangeHighSwing.price <= rangeLowSwing.price) return null;
 
   const rangeHigh = rangeHighSwing.price;
   const rangeLow = rangeLowSwing.price;
+  const highTimeMs = Date.parse(rangeHighSwing.time);
+  const lowTimeMs = Date.parse(rangeLowSwing.time);
+  const legDirection: DealingRange["legDirection"] =
+    highTimeMs > lowTimeMs ? "BULLISH_LEG" : "BEARISH_LEG";
+
+  const highViolated = currentPrice > rangeHigh;
+  const lowViolated = currentPrice < rangeLow;
+  const isValid = !highViolated && !lowViolated;
+
+  const isInsideParent =
+    parentRange != null && rangeHigh <= parentRange.high && rangeLow >= parentRange.low;
+
+  let legClassification: DealingRange["legClassification"] =
+    legDirection === "BULLISH_LEG" ? "BULLISH_EXPANSION_LEG" : "BEARISH_EXPANSION_LEG";
+
+  if (isInsideParent && parentDirection && parentDirection !== "NEUTRAL") {
+    if (parentDirection === "BEARISH") {
+      legClassification =
+        legDirection === "BEARISH_LEG" ? "BEARISH_EXPANSION_LEG" : "BULLISH_RETRACEMENT_LEG";
+    } else {
+      legClassification =
+        legDirection === "BULLISH_LEG" ? "BULLISH_EXPANSION_LEG" : "BEARISH_RETRACEMENT_LEG";
+    }
+  } else if (isInsideParent) {
+    legClassification = "INTERNAL_RANGE";
+  }
+
+  const selectionReason = [
+    `Anchored to most recent ${sigHighs.length > 0 ? "significant (intermediate/external)" : "short-term"} ${legDirection === "BULLISH_LEG" ? "low-to-high" : "high-to-low"} leg`,
+    steppedBack ? "(stepped back to bracket current price)" : "",
+    isInsideParent ? "inside higher-timeframe range" : "",
+  ]
+    .filter(Boolean)
+    .join(" ");
   const equilibrium = (rangeHigh + rangeLow) / 2;
   const span = rangeHigh - rangeLow;
   const percentInRange = ((currentPrice - rangeLow) / span) * 100;
@@ -72,8 +116,10 @@ export function computeDealingRange(params: {
     timeframe,
     rangeHigh,
     rangeHighTime: rangeHighSwing.time,
+    rangeHighTier: rangeHighSwing.tier,
     rangeLow,
     rangeLowTime: rangeLowSwing.time,
+    rangeLowTier: rangeLowSwing.tier,
     equilibrium: Number(equilibrium.toFixed(2)),
     oteBullishZone,
     oteBearishZone,
@@ -84,5 +130,11 @@ export function computeDealingRange(params: {
     distanceToEquilibrium: Number((currentPrice - equilibrium).toFixed(2)),
     bullishArraysInDiscount,
     bearishArraysInPremium,
+    legDirection,
+    legClassification,
+    highViolated,
+    lowViolated,
+    isValid,
+    selectionReason,
   };
 }

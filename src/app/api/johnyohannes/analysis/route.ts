@@ -33,7 +33,8 @@ export async function GET(request: NextRequest) {
     const currentPrice = bundle.quote.mid;
     const swingsByTimeframe: Partial<Record<Timeframe, SwingPoint[]>> = {};
 
-    const timeframeAnalyses: TimeframeAnalysis[] = ANALYZED_TIMEFRAMES.map((tf) => {
+    const timeframeAnalyses: TimeframeAnalysis[] = [];
+    for (const tf of ANALYZED_TIMEFRAMES) {
       const candles = bundle.candlesByTimeframe[tf] ?? [];
       const swings = detectSwingPoints(candles, tf);
       swingsByTimeframe[tf] = swings;
@@ -41,12 +42,19 @@ export async function GET(request: NextRequest) {
       const structure = detectMarketStructure(candles, swings, tf);
       const fvgs = detectFairValueGaps(candles, tf, currentPrice);
       const pdArrays = detectPDArrays(candles, fvgs, structure.events, tf, currentPrice);
+
+      const dailyRef = timeframeAnalyses.find((t) => t.timeframe === "1D");
       const dealingRange = computeDealingRange({
         timeframe: tf,
         swings,
         currentPrice,
         fvgs,
         pdArrays,
+        parentDirection: tf === "4H" || tf === "1H" || tf === "15M" ? dailyRef?.direction : undefined,
+        parentRange:
+          (tf === "4H" || tf === "1H" || tf === "15M") && dailyRef?.dealingRange
+            ? { high: dailyRef.dealingRange.rangeHigh, low: dailyRef.dealingRange.rangeLow }
+            : null,
       });
 
       const closed = candles.filter((c) => c.complete);
@@ -54,7 +62,7 @@ export async function GET(request: NextRequest) {
       const priorCandle = closed.length >= 2 ? closed[closed.length - 2] : null;
       const curCandle = candles.length >= 1 ? candles[candles.length - 1] : null;
 
-      return {
+      timeframeAnalyses.push({
         timeframe: tf,
         candleCount: candles.length,
         latestCandleTime: candles[candles.length - 1]?.time ?? null,
@@ -73,8 +81,8 @@ export async function GET(request: NextRequest) {
         priorToPreviousLow: priorCandle?.low ?? null,
         currentPeriodOpen: curCandle?.open ?? null,
         notes: [],
-      };
-    });
+      });
+    }
 
     const dailyOpen = (bundle.candlesByTimeframe["1D"] ?? []).slice(-1)[0]?.open ?? null;
     const weeklyOpen = (bundle.candlesByTimeframe["1W"] ?? []).slice(-1)[0]?.open ?? null;

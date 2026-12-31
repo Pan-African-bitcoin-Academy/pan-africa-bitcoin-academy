@@ -57,8 +57,9 @@ export function detectFairValueGaps(
     const c2 = closed[i];
     const c3 = closed[i + 1];
 
-    // Bullish FVG: c1.high < c3.low
-    if (c1.high < c3.low && c2.close > c2.open) {
+    // Bullish FVG: c1.high < c3.low (filter out micro-gaps < 0.15 * ATR)
+    const minGapSize = atr > 0 ? atr * 0.15 : 0;
+    if (c1.high < c3.low && c3.low - c1.high >= minGapSize && c2.close > c2.open) {
       const lower = c1.high;
       const upper = c3.low;
       const ce = (upper + lower) / 2;
@@ -107,8 +108,8 @@ export function detectFairValueGaps(
       }
     }
 
-    // Bearish FVG: c1.low > c3.high
-    if (c1.low > c3.high && c2.close < c2.open) {
+    // Bearish FVG: c1.low > c3.high (filter out micro-gaps < 0.15 * ATR)
+    if (c1.low > c3.high && c1.low - c3.high >= minGapSize && c2.close < c2.open) {
       const upper = c1.low;
       const lower = c3.high;
       const ce = (upper + lower) / 2;

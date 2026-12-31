@@ -179,17 +179,24 @@ export function computeDirectionalBias(params: {
     conflicts.push("Macro signals (DXY vs Treasury yields) are mixed.");
   }
 
-  // Determine Primary Bias (require clear structural edge; otherwise NEUTRAL)
+  // Determine Primary Bias (strict institutional gate: require >= 3.5 net score and no 1W vs 1D opposition)
   const netScore = bullWeight - bearWeight;
+  const weeklyDailyOppose =
+    (weekly?.direction === "BULLISH" && daily?.direction === "BEARISH") ||
+    (weekly?.direction === "BEARISH" && daily?.direction === "BULLISH");
+
   let primaryBias: BiasDirection = "NEUTRAL";
-  if (netScore >= 2.5 && daily?.direction !== "BEARISH") {
+  if (weeklyDailyOppose) {
+    primaryBias = "NEUTRAL";
+    conflicts.push("Weekly and Daily structures are directly opposed — holding NEUTRAL until HTF alignment.");
+  } else if (netScore >= 3.5 && daily?.direction !== "BEARISH") {
     primaryBias = "BULLISH";
-  } else if (netScore <= -2.5 && daily?.direction !== "BULLISH") {
+  } else if (netScore <= -3.5 && daily?.direction !== "BULLISH") {
     primaryBias = "BEARISH";
   } else {
     primaryBias = "NEUTRAL";
-    if (Math.abs(netScore) < 2.5) {
-      conflicts.push("Net multi-timeframe structural edge is insufficient to force a directional bias.");
+    if (Math.abs(netScore) < 3.5) {
+      conflicts.push("Net multi-timeframe structural edge (< 3.5) is insufficient to force a directional bias.");
     }
   }
 
@@ -351,22 +358,33 @@ export function computeDirectionalBias(params: {
         : null;
 
   // ICT Time & Price Setup Readiness (Kill Zone + P/D Zone + Intraday Alignment)
+  const fourHourRange = fourHour?.dealingRange ?? null;
   const inPrimeKillZone =
     sessions.activeKillZone === "LONDON_KILL_ZONE" ||
     sessions.activeKillZone === "NY_KILL_ZONE" ||
     sessions.activeKillZone === "LONDON_NY_OVERLAP" ||
     sessions.activeKillZone === "NY_AM";
   const goodPricingZone =
-    (primaryBias === "BULLISH" && primaryDealingRange?.zone !== "PREMIUM") ||
-    (primaryBias === "BEARISH" && primaryDealingRange?.zone !== "DISCOUNT");
+    (primaryBias === "BULLISH" &&
+      (primaryDealingRange?.zone !== "PREMIUM" || fourHourRange?.zone === "DISCOUNT")) ||
+    (primaryBias === "BEARISH" &&
+      (primaryDealingRange?.zone !== "DISCOUNT" || fourHourRange?.zone === "PREMIUM"));
 
-  if (primaryBias === "BULLISH" && primaryDealingRange?.zone === "PREMIUM") {
+  if (primaryBias === "BULLISH" && primaryDealingRange?.zone === "PREMIUM" && fourHourRange?.zone !== "DISCOUNT") {
     conflicts.push(
       `Bullish bias but price is in Premium (${primaryDealingRange.percentInRange}%) — wait for Discount/OTE retracement before chasing.`,
     );
-  } else if (primaryBias === "BEARISH" && primaryDealingRange?.zone === "DISCOUNT") {
+  } else if (primaryBias === "BEARISH" && primaryDealingRange?.zone === "DISCOUNT" && fourHourRange?.zone !== "PREMIUM") {
     conflicts.push(
       `Bearish bias but price is in Discount (${primaryDealingRange.percentInRange}%) — wait for Premium/OTE retracement before chasing.`,
+    );
+  } else if (primaryBias === "BEARISH" && primaryDealingRange?.zone === "DISCOUNT" && fourHourRange?.zone === "PREMIUM") {
+    topReasons.push(
+      `Price is in 1D Discount (${primaryDealingRange.percentInRange}%) but has retraced into 4H Premium (${fourHourRange.percentInRange}%) — intraday bearish IRL zone active.`,
+    );
+  } else if (primaryBias === "BULLISH" && primaryDealingRange?.zone === "PREMIUM" && fourHourRange?.zone === "DISCOUNT") {
+    topReasons.push(
+      `Price is in 1D Premium (${primaryDealingRange.percentInRange}%) but has retraced into 4H Discount (${fourHourRange.percentInRange}%) — intraday bullish IRL zone active.`,
     );
   }
 
@@ -404,25 +422,29 @@ export function computeDirectionalBias(params: {
     biasLifecycle = "BIAS_CONFIRMED";
   }
 
-  // Component 12: 4-Part Decision Matrix
+  // Component 12: 4-Part Decision Matrix (kept internally consistent)
+  const setupReadiness: DecisionMatrix["setupReadiness"] =
+    tradingCondition === "MONITOR_SETUP"
+      ? "READY_TO_MONITOR"
+      : primaryBias !== "NEUTRAL" && goodPricingZone
+        ? "DEVELOPING"
+        : "NOT_READY";
+
   const decisionMatrix: DecisionMatrix = {
     directionalBias: primaryBias,
     marketCondition:
       regime?.regime === "TRENDING_BULLISH" || regime?.regime === "TRENDING_BEARISH"
-        ? intradayRelation === "TEMPORARY_RETRACEMENT"
+        ? intradayRelation === "TEMPORARY_RETRACEMENT" || intradayRelation === "POTENTIAL_REVERSAL"
           ? "RETRACING"
           : "TRENDING"
         : regime?.regime === "CONSOLIDATING_BEFORE_EXPANSION"
           ? "CONSOLIDATING"
           : "RANGING",
-    setupReadiness:
-      tradingCondition === "MONITOR_SETUP"
-        ? "READY_TO_MONITOR"
-        : primaryBias !== "NEUTRAL" && goodPricingZone
-          ? "DEVELOPING"
-          : "NOT_READY",
+    setupReadiness,
     confirmationStatus:
-      intradayAligned && (insideBullishIrl || insideBearishIrl || Boolean(latestSweep?.mssFollowed))
+      setupReadiness !== "NOT_READY" &&
+      intradayBias === primaryBias &&
+      (insideBullishIrl || insideBearishIrl || Boolean(latestSweep?.mssFollowed))
         ? "CONFIRMED"
         : primaryBias !== "NEUTRAL"
           ? "PENDING"

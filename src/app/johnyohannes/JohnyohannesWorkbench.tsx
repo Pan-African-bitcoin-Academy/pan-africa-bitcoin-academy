@@ -587,10 +587,18 @@ export function JohnyohannesWorkbench() {
                         </div>
                         {dr ? (
                           <div className="mt-2 space-y-1 tabular-nums text-slate-300">
-                            <p>High: <strong className="text-white">${fmtPrice(dr.rangeHigh)}</strong></p>
+                            <p>High: <strong className="text-white">${fmtPrice(dr.rangeHigh)}</strong> <span className="text-[10px] text-slate-500">({dr.rangeHighTime.slice(0, 10)})</span></p>
                             <p>Eq (50%): <strong className="text-amber-200">${fmtPrice(dr.equilibrium)}</strong></p>
-                            <p>Low: <strong className="text-white">${fmtPrice(dr.rangeLow)}</strong></p>
-                            <p className="text-[11px] text-slate-400">Position: {dr.percentInRange}%</p>
+                            <p>Low: <strong className="text-white">${fmtPrice(dr.rangeLow)}</strong> <span className="text-[10px] text-slate-500">({dr.rangeLowTime.slice(0, 10)})</span></p>
+                            <p className="text-[11px] text-slate-400">Position: {dr.percentInRange}% · {dr.isValid === false ? "Boundary Violated" : "Valid Range"}</p>
+                            {dr.legClassification && (
+                              <p className="text-[10px] font-semibold text-sky-300">
+                                {dr.legClassification.replace(/_/g, " ")}
+                              </p>
+                            )}
+                            {dr.selectionReason && (
+                              <p className="text-[10px] leading-4 text-slate-400">{dr.selectionReason}</p>
+                            )}
                           </div>
                         ) : (
                           <p className="mt-2 text-slate-500">Insufficient swing leg</p>
