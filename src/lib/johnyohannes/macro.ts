@@ -309,11 +309,23 @@ async function fetchEconomicCalendar(): Promise<MacroSnapshot["calendar"]> {
   const nextHighImpact =
     filtered.find((e) => e.importance === "HIGH" && Date.parse(e.time) >= now.getTime()) ?? null;
 
+  const twoHoursMs = 2 * 3_600_000;
+  const highImpactWindowActive = filtered.some(
+    (e) => e.importance === "HIGH" && Math.abs(Date.parse(e.time) - now.getTime()) <= twoHoursMs,
+  );
+  const eventRiskLevel: MacroSnapshot["calendar"]["eventRiskLevel"] = highImpactWindowActive
+    ? "HIGH"
+    : nextHighImpact && Date.parse(nextHighImpact.time) - now.getTime() <= 12 * 3_600_000
+      ? "ELEVATED"
+      : "NORMAL";
+
   return {
     available: true,
     provider: "Finnhub",
     events: filtered,
     nextHighImpact,
+    highImpactWindowActive,
+    eventRiskLevel,
     note: filtered.length ? `${filtered.length} US macro events tracked.` : "No major US releases in window.",
   };
 }
@@ -387,12 +399,29 @@ async function fetchFinancialNews(): Promise<MacroSnapshot["news"]> {
   };
 }
 
+async function fetchSilverReference(): Promise<MacroSnapshot["silverSmt"]> {
+  try {
+    const silver = await fetchYahooChart("SI=F", "1d", "1mo");
+    if (silver.price !== null) {
+      return {
+        available: true,
+        silverPrice: Number(silver.price.toFixed(3)),
+        divergence: null,
+      };
+    }
+  } catch {
+    // Ignore
+  }
+  return { available: false, silverPrice: null, divergence: null };
+}
+
 export async function fetchMacroSnapshot(): Promise<MacroSnapshot> {
-  const [dxy, yields, calendar, news] = await Promise.all([
+  const [dxy, yields, calendar, news, silverSmt] = await Promise.all([
     fetchDxy(),
     fetchYields(),
     fetchEconomicCalendar(),
     fetchFinancialNews(),
+    fetchSilverReference(),
   ]);
 
   let bullScore = 0;
@@ -423,6 +452,7 @@ export async function fetchMacroSnapshot(): Promise<MacroSnapshot> {
     yields,
     calendar,
     news,
+    silverSmt,
     fedExpectationsSummary,
     fundamentalAlignment,
   };

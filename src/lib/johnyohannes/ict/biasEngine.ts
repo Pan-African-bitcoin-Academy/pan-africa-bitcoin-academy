@@ -1,12 +1,15 @@
 import type {
   BiasDirection,
+  BiasLifecycleState,
   ConfidenceLevel,
   DealingRange,
+  DecisionMatrix,
   DirectionalBiasResult,
   FairValueGap,
   LiquidityPool,
   LiquiditySweep,
   MacroSnapshot,
+  MarketRegime,
   PDArray,
   ScenarioPlan,
   SessionAnalysis,
@@ -48,6 +51,7 @@ export function computeDirectionalBias(params: {
   primaryDealingRange: DealingRange | null;
   sessions: SessionAnalysis;
   macro: MacroSnapshot;
+  regime?: MarketRegime;
 }): DirectionalBiasResult {
   const {
     currentPrice,
@@ -60,6 +64,7 @@ export function computeDirectionalBias(params: {
     primaryDealingRange,
     sessions,
     macro,
+    regime,
   } = params;
 
   const byTf = (tf: Timeframe) => timeframes.find((a) => a.timeframe === tf);
@@ -327,6 +332,7 @@ export function computeDirectionalBias(params: {
   const inPrimeKillZone =
     sessions.activeKillZone === "LONDON_KILL_ZONE" ||
     sessions.activeKillZone === "NY_KILL_ZONE" ||
+    sessions.activeKillZone === "LONDON_NY_OVERLAP" ||
     sessions.activeKillZone === "NY_AM";
   const goodPricingZone =
     (primaryBias === "BULLISH" && primaryDealingRange?.zone !== "PREMIUM") ||
@@ -348,6 +354,58 @@ export function computeDirectionalBias(params: {
       : confidence !== "LOW" && intradayAligned && goodPricingZone && inPrimeKillZone
         ? "MONITOR_SETUP"
         : "WAIT_FOR_CONFIRMATION";
+
+  // Component 9: Independent Daily vs Intraday Bias
+  const dailyBias: BiasDirection = daily?.direction ?? "NEUTRAL";
+  const intradayBias: BiasDirection =
+    fourHour?.direction === oneHour?.direction
+      ? (fourHour?.direction ?? "NEUTRAL")
+      : (oneHour?.direction ?? fourHour?.direction ?? "NEUTRAL");
+
+  let intradayRelation: DirectionalBiasResult["intradayRelation"] = "CONFLICTING";
+  if (dailyBias !== "NEUTRAL" && intradayBias === dailyBias) {
+    intradayRelation = "ALIGNED_CONTINUATION";
+  } else if (dailyBias !== "NEUTRAL" && intradayBias !== "NEUTRAL" && intradayBias !== dailyBias) {
+    intradayRelation =
+      fifteenMin?.structureEvents.some((e) => e.kind === "MSS" && e.direction === intradayBias)
+        ? "POTENTIAL_REVERSAL"
+        : "TEMPORARY_RETRACEMENT";
+  }
+
+  // Component 10: Bias Lifecycle State
+  let biasLifecycle: BiasLifecycleState = "NEW_BIAS_DEVELOPING";
+  if (primaryBias === "NEUTRAL") {
+    biasLifecycle = "BIAS_INVALIDATED";
+  } else if (intradayRelation === "TEMPORARY_RETRACEMENT" || conflicts.length > 0) {
+    biasLifecycle = "BIAS_WEAKENING";
+  } else if (confidence === "HIGH" || (confidence === "MEDIUM" && intradayAligned)) {
+    biasLifecycle = "BIAS_CONFIRMED";
+  }
+
+  // Component 12: 4-Part Decision Matrix
+  const decisionMatrix: DecisionMatrix = {
+    directionalBias: primaryBias,
+    marketCondition:
+      regime?.regime === "TRENDING_BULLISH" || regime?.regime === "TRENDING_BEARISH"
+        ? intradayRelation === "TEMPORARY_RETRACEMENT"
+          ? "RETRACING"
+          : "TRENDING"
+        : regime?.regime === "CONSOLIDATING_BEFORE_EXPANSION"
+          ? "CONSOLIDATING"
+          : "RANGING",
+    setupReadiness:
+      tradingCondition === "MONITOR_SETUP"
+        ? "READY_TO_MONITOR"
+        : primaryBias !== "NEUTRAL" && goodPricingZone
+          ? "DEVELOPING"
+          : "NOT_READY",
+    confirmationStatus:
+      intradayAligned && (insideBullishIrl || insideBearishIrl || Boolean(latestSweep?.mssFollowed))
+        ? "CONFIRMED"
+        : primaryBias !== "NEUTRAL"
+          ? "PENDING"
+          : "NONE",
+  };
 
   const timestampEat = formatEatTimestamp(dataTimestamp);
 
@@ -415,6 +473,12 @@ export function computeDirectionalBias(params: {
     currentPrice,
     provider,
     primaryBias,
+    dailyBias,
+    intradayBias,
+    intradayRelation,
+    biasLifecycle,
+    decisionMatrix,
+    regime,
     confidence,
     htfBiasSummary: summarizeGroup(timeframes, ["1MO", "1W", "1D"]),
     intradayBiasSummary: summarizeGroup(timeframes, ["4H", "1H", "15M", "5M"]),

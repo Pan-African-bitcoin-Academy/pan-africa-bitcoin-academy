@@ -246,7 +246,7 @@ export async function fetchBiasHistoryAndMetrics(): Promise<{
       .limit(20),
     supabaseAdmin
       .from("johnyohannes_bias_validations")
-      .select("direction_correct, mfe, mae, hours_to_target, johnyohannes_bias_reports(bias)")
+      .select("direction_correct, target_reached, invalidation_hit, mfe, mae, hours_to_target, evaluated_at, johnyohannes_bias_reports(bias, data_timestamp)")
       .order("evaluated_at", { ascending: false })
       .limit(100),
   ]);
@@ -294,23 +294,44 @@ export async function fetchBiasHistoryAndMetrics(): Promise<{
 
   const validations = (validationsRes.data ?? []) as Array<{
     direction_correct: boolean | null;
+    target_reached: boolean | null;
+    invalidation_hit: boolean | null;
     mfe: number | null;
     mae: number | null;
     hours_to_target: number | null;
-    johnyohannes_bias_reports?: { bias?: string } | Array<{ bias?: string }> | null;
+    evaluated_at: string | null;
+    johnyohannes_bias_reports?: { bias?: string; data_timestamp?: string } | Array<{ bias?: string; data_timestamp?: string }> | null;
   }>;
   const directionalVals = validations.filter((v) => v.direction_correct !== null);
   const correctCount = directionalVals.filter((v) => v.direction_correct === true).length;
+  const targetHitCount = directionalVals.filter((v) => v.target_reached === true).length;
+  const invalidationHitCount = directionalVals.filter((v) => v.invalidation_hit === true).length;
 
-  const getReportBias = (v: (typeof validations)[number]) =>
+  const getReportMeta = (v: (typeof validations)[number]) =>
     Array.isArray(v.johnyohannes_bias_reports)
-      ? v.johnyohannes_bias_reports[0]?.bias
-      : v.johnyohannes_bias_reports?.bias;
+      ? v.johnyohannes_bias_reports[0]
+      : v.johnyohannes_bias_reports;
 
-  const bullVals = directionalVals.filter((v) => getReportBias(v) === "BULLISH");
-  const bearVals = directionalVals.filter((v) => getReportBias(v) === "BEARISH");
+  const bullVals = directionalVals.filter((v) => getReportMeta(v)?.bias === "BULLISH");
+  const bearVals = directionalVals.filter((v) => getReportMeta(v)?.bias === "BEARISH");
   const bullCorrect = bullVals.filter((v) => v.direction_correct === true).length;
   const bearCorrect = bearVals.filter((v) => v.direction_correct === true).length;
+
+  const weekdayBuckets = new Map<string, { total: number; correct: number }>();
+  for (const v of directionalVals) {
+    const ts = getReportMeta(v)?.data_timestamp ?? v.evaluated_at;
+    if (!ts) continue;
+    const wd = new Intl.DateTimeFormat("en-US", { weekday: "short", timeZone: "Africa/Kampala" }).format(new Date(ts));
+    const cur = weekdayBuckets.get(wd) ?? { total: 0, correct: 0 };
+    cur.total += 1;
+    if (v.direction_correct === true) cur.correct += 1;
+    weekdayBuckets.set(wd, cur);
+  }
+  const byWeekday = [...weekdayBuckets.entries()].map(([weekday, s]) => ({
+    weekday,
+    evaluated: s.total,
+    accuracyPct: s.total > 0 ? Number(((s.correct / s.total) * 100).toFixed(1)) : null,
+  }));
 
   const avg = (nums: number[]) =>
     nums.length ? Number((nums.reduce((a, b) => a + b, 0) / nums.length).toFixed(2)) : null;
@@ -327,6 +348,14 @@ export async function fetchBiasHistoryAndMetrics(): Promise<{
       bullVals.length > 0 ? Number(((bullCorrect / bullVals.length) * 100).toFixed(1)) : null,
     bearishAccuracyPct:
       bearVals.length > 0 ? Number(((bearCorrect / bearVals.length) * 100).toFixed(1)) : null,
+    targetHitRatePct:
+      directionalVals.length > 0
+        ? Number(((targetHitCount / directionalVals.length) * 100).toFixed(1))
+        : null,
+    invalidationRatePct:
+      directionalVals.length > 0
+        ? Number(((invalidationHitCount / directionalVals.length) * 100).toFixed(1))
+        : null,
     neutralFrequencyPct:
       reports.length > 0 ? Number(((neutralCount / reports.length) * 100).toFixed(1)) : null,
     avgMfe: avg(validations.map((v) => Number(v.mfe)).filter(Number.isFinite)),
@@ -337,6 +366,7 @@ export async function fetchBiasHistoryAndMetrics(): Promise<{
         .filter(Number.isFinite),
     ),
     biasChangesCount: changes.length,
+    byWeekday,
   };
 
   return { reports, changes, metrics, dbAvailable: true };

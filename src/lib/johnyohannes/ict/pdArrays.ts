@@ -23,6 +23,24 @@ function classifyRelevance(
   return { distancePercent, relevance };
 }
 
+function scoreFvgQuality(params: {
+  timeframe: Timeframe;
+  mitigationStatus: FairValueGap["mitigationStatus"];
+  relevance: PDArrayRelevance;
+  bodySize: number;
+  atr: number;
+}): { qualityScore: number; causedDisplacement: boolean } {
+  const { timeframe, mitigationStatus, relevance, bodySize, atr } = params;
+  const causedDisplacement = atr > 0 && bodySize >= atr * 1.25;
+  let score = 35;
+  if (timeframe === "1D" || timeframe === "4H") score += 20;
+  else if (timeframe === "1W" || timeframe === "1MO" || timeframe === "1H") score += 15;
+  if (causedDisplacement) score += 20;
+  if (mitigationStatus === "UNMITIGATED") score += 15;
+  if (relevance === "IMMEDIATELY_ACTIONABLE") score += 10;
+  return { qualityScore: Math.min(100, score), causedDisplacement };
+}
+
 export function detectFairValueGaps(
   candles: Candle[],
   timeframe: Timeframe,
@@ -31,6 +49,7 @@ export function detectFairValueGaps(
   const closed = candles.filter((c) => c.complete);
   if (closed.length < 4) return [];
 
+  const atr = computeAtr(closed, 14);
   const fvgs: FairValueGap[] = [];
 
   for (let i = 1; i < closed.length - 1; i += 1) {
@@ -63,6 +82,15 @@ export function detectFairValueGaps(
           ...classifyRelevance(currentPrice, lower, upper, ce),
         });
       } else {
+        const rel = classifyRelevance(currentPrice, lower, upper, ce);
+        const mitStatus = touched ? "PARTIALLY_MITIGATED" : "UNMITIGATED";
+        const q = scoreFvgQuality({
+          timeframe,
+          mitigationStatus: mitStatus,
+          relevance: rel.relevance,
+          bodySize: Math.abs(c2.close - c2.open),
+          atr,
+        });
         fvgs.push({
           id: `${timeframe}-BFVG-${c2.time}`,
           type: "BULLISH_FVG",
@@ -71,9 +99,10 @@ export function detectFairValueGaps(
           consequentEncroachment: ce,
           formationTime: c2.time,
           timeframe,
-          mitigationStatus: touched ? "PARTIALLY_MITIGATED" : "UNMITIGATED",
+          mitigationStatus: mitStatus,
           distanceFromPrice: Number((currentPrice - ce).toFixed(2)),
-          ...classifyRelevance(currentPrice, lower, upper, ce),
+          ...rel,
+          ...q,
         });
       }
     }
@@ -102,6 +131,15 @@ export function detectFairValueGaps(
           ...classifyRelevance(currentPrice, lower, upper, ce),
         });
       } else {
+        const rel = classifyRelevance(currentPrice, lower, upper, ce);
+        const mitStatus = touched ? "PARTIALLY_MITIGATED" : "UNMITIGATED";
+        const q = scoreFvgQuality({
+          timeframe,
+          mitigationStatus: mitStatus,
+          relevance: rel.relevance,
+          bodySize: Math.abs(c2.close - c2.open),
+          atr,
+        });
         fvgs.push({
           id: `${timeframe}-BEARFVG-${c2.time}`,
           type: "BEARISH_FVG",
@@ -110,9 +148,10 @@ export function detectFairValueGaps(
           consequentEncroachment: ce,
           formationTime: c2.time,
           timeframe,
-          mitigationStatus: touched ? "PARTIALLY_MITIGATED" : "UNMITIGATED",
+          mitigationStatus: mitStatus,
           distanceFromPrice: Number((currentPrice - ce).toFixed(2)),
-          ...classifyRelevance(currentPrice, lower, upper, ce),
+          ...rel,
+          ...q,
         });
       }
     }

@@ -3,6 +3,22 @@ export type Timeframe = "1MO" | "1W" | "1D" | "4H" | "1H" | "30M" | "15M" | "5M"
 export type BiasDirection = "BULLISH" | "BEARISH" | "NEUTRAL";
 export type ConfidenceLevel = "LOW" | "MEDIUM" | "HIGH";
 
+export type MarketRegimeType =
+  | "TRENDING_BULLISH"
+  | "TRENDING_BEARISH"
+  | "RANGING"
+  | "CONSOLIDATING_BEFORE_EXPANSION"
+  | "HIGH_VOLATILITY_NEWS"
+  | "LOW_VOLATILITY";
+
+export interface MarketRegime {
+  regime: MarketRegimeType;
+  atrRatio: number;
+  newsRiskElevated: boolean;
+  summary: string;
+  ictAdaptation: string;
+}
+
 export interface Candle {
   time: string;
   open: number;
@@ -72,6 +88,9 @@ export interface DisplacementEvent {
   low: number;
   bodyRatio: number;
   atrMultiple: number;
+  closingPosition?: number;
+  followThroughMaintained?: boolean;
+  qualityScore?: number;
   createdFvg: boolean;
   brokeStructure: boolean;
   retraced: boolean;
@@ -104,6 +123,8 @@ export interface LiquidityPool {
   status: LiquidityStatus;
   distanceFromPrice: number;
   distancePercent: number;
+  hierarchyTier?: "EXTERNAL_HTF" | "PERIOD_KEY" | "EQUAL_POOL" | "SESSION_POOL" | "INTERNAL_RANGE";
+  priorityRank?: number;
 }
 
 export interface LiquiditySweep {
@@ -135,6 +156,10 @@ export interface FairValueGap {
   distanceFromPrice: number;
   distancePercent: number;
   relevance: PDArrayRelevance;
+  qualityScore?: number;
+  causedDisplacement?: boolean;
+  alignedWithHtf?: boolean;
+  overlapsOtherArray?: boolean;
 }
 
 export interface PDArray {
@@ -158,6 +183,9 @@ export interface PDArray {
   distanceFromPrice: number;
   distancePercent: number;
   relevance: PDArrayRelevance;
+  qualityScore?: number;
+  alignedWithHtf?: boolean;
+  overlapsOtherArray?: boolean;
 }
 
 export interface DealingRange {
@@ -218,14 +246,17 @@ export interface SessionAnalysis {
   ukDstActive: boolean;
   usDstActive: boolean;
   activeSession: "ASIAN" | "LONDON" | "NEW_YORK" | "OFF_HOURS";
-  activeKillZone: "LONDON_KILL_ZONE" | "NY_KILL_ZONE" | "NY_AM" | "LONDON_CLOSE" | "NONE";
+  activeKillZone: "LONDON_KILL_ZONE" | "NY_KILL_ZONE" | "NY_AM" | "LONDON_NY_OVERLAP" | "NY_PM" | "LONDON_CLOSE" | "NONE";
   asian: SessionRange;
   london: SessionRange;
   newYork: SessionRange;
   nyMidnightOpen: number | null;
   eatMidnightOpen: number | null;
+  dailyOpen?: number | null;
+  weeklyOpen?: number | null;
   judasSwingDetected: string | null;
   powerOfThreePhase: "ACCUMULATION" | "MANIPULATION" | "DISTRIBUTION" | "UNCLEAR";
+  amdEvidence?: string;
   narrative: string[];
 }
 
@@ -281,7 +312,14 @@ export interface MacroSnapshot {
     provider: string | null;
     events: EconomicEvent[];
     nextHighImpact: EconomicEvent | null;
+    highImpactWindowActive?: boolean;
+    eventRiskLevel?: "HIGH" | "ELEVATED" | "NORMAL";
     note: string;
+  };
+  silverSmt?: {
+    available: boolean;
+    silverPrice: number | null;
+    divergence: string | null;
   };
   news: {
     available: boolean;
@@ -307,12 +345,31 @@ export interface ScenarioPlan {
   invalidationCondition: string;
 }
 
+export type BiasLifecycleState =
+  | "BIAS_CONFIRMED"
+  | "BIAS_WEAKENING"
+  | "BIAS_INVALIDATED"
+  | "NEW_BIAS_DEVELOPING";
+
+export interface DecisionMatrix {
+  directionalBias: BiasDirection;
+  marketCondition: "TRENDING" | "RANGING" | "RETRACING" | "CONSOLIDATING";
+  setupReadiness: "READY_TO_MONITOR" | "DEVELOPING" | "NOT_READY";
+  confirmationStatus: "CONFIRMED" | "PENDING" | "NONE";
+}
+
 export interface DirectionalBiasResult {
   timestamp: string;
   timestampEat: string;
   currentPrice: number;
   provider: string;
   primaryBias: BiasDirection;
+  dailyBias?: BiasDirection;
+  intradayBias?: BiasDirection;
+  intradayRelation?: "ALIGNED_CONTINUATION" | "TEMPORARY_RETRACEMENT" | "POTENTIAL_REVERSAL" | "CONFLICTING";
+  biasLifecycle?: BiasLifecycleState;
+  decisionMatrix?: DecisionMatrix;
+  regime?: MarketRegime;
   confidence: ConfidenceLevel;
   htfBiasSummary: string;
   intradayBiasSummary: string;
@@ -362,9 +419,74 @@ export interface ValidationMetrics {
   directionalAccuracyPct: number | null;
   bullishAccuracyPct: number | null;
   bearishAccuracyPct: number | null;
+  targetHitRatePct?: number | null;
+  invalidationRatePct?: number | null;
   neutralFrequencyPct: number | null;
   avgMfe: number | null;
   avgMae: number | null;
   avgHoursToTarget: number | null;
   biasChangesCount: number;
+  byWeekday?: Array<{ weekday: string; evaluated: number; accuracyPct: number | null }>;
+  bySession?: Array<{ session: string; evaluated: number; accuracyPct: number | null }>;
+}
+
+export interface NarrativeEventItem {
+  category: string;
+  timeframe: Timeframe | "SESSION" | "MACRO";
+  price: string;
+  timestampEat: string;
+  description: string;
+}
+
+export interface PDArrayInteraction {
+  bullishLabel: string;
+  bullishRange: string;
+  bullishTimeframe: Timeframe;
+  bullishMitigation: string;
+  bearishLabel: string;
+  bearishRange: string;
+  bearishTimeframe: Timeframe;
+  bearishMitigation: string;
+  ltfReaction: string;
+  controllingArray: "BULLISH" | "BEARISH" | "CONTESTED";
+}
+
+export interface InstitutionalNarrative {
+  whatHasHappened: NarrativeEventItem[];
+  whatIsHappeningNow: {
+    currentStructure: string;
+    dealingRangePosition: string;
+    deliveryPhase: "EXPANDING" | "RETRACING" | "CONSOLIDATING";
+    approachingPdArray: string;
+    liquidityFocus: "SEEKING_IRL" | "SEEKING_ERL" | "BALANCED";
+    summary: string;
+  };
+  whatIsLikelyNext: {
+    primaryDraw: string;
+    retracementArea: string;
+    expectedDelivery: string;
+    requiredConfirmation: string;
+    alternativeScenario: string;
+  };
+  states: {
+    confirmed: string[];
+    developing: string[];
+    unconfirmed: string[];
+  };
+  pdArrayInteractions: PDArrayInteraction[];
+  biasTransitions: {
+    currentBias: BiasDirection;
+    toNeutral: string[];
+    toOpposite: string[];
+    antiNoiseRule: string;
+  };
+  finalNarrative: {
+    higherTimeframeNarrative: string;
+    liquidityNarrative: string;
+    priceDeliveryNarrative: string;
+    nextLikelyDestination: string;
+    requiredConfirmation: string;
+    biasInvalidation: string;
+    readinessConclusion: string;
+  };
 }

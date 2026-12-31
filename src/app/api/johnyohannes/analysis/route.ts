@@ -4,6 +4,8 @@ import { computeDirectionalBias } from "@/lib/johnyohannes/ict/biasEngine";
 import { detectLiquidityPools } from "@/lib/johnyohannes/ict/liquidity";
 import { detectFairValueGaps, detectPDArrays } from "@/lib/johnyohannes/ict/pdArrays";
 import { computeDealingRange } from "@/lib/johnyohannes/ict/premiumDiscount";
+import { buildInstitutionalNarrative } from "@/lib/johnyohannes/ict/narrativeEngine";
+import { detectMarketRegime } from "@/lib/johnyohannes/ict/regimeEngine";
 import { analyzeSessions } from "@/lib/johnyohannes/ict/sessions";
 import { detectMarketStructure, detectSwingPoints } from "@/lib/johnyohannes/ict/structure";
 import { fetchMacroSnapshot } from "@/lib/johnyohannes/macro";
@@ -74,7 +76,9 @@ export async function GET(request: NextRequest) {
       };
     });
 
-    const sessions = analyzeSessions(bundle.candlesByTimeframe["15M"] ?? []);
+    const dailyOpen = (bundle.candlesByTimeframe["1D"] ?? []).slice(-1)[0]?.open ?? null;
+    const weeklyOpen = (bundle.candlesByTimeframe["1W"] ?? []).slice(-1)[0]?.open ?? null;
+    const sessions = analyzeSessions(bundle.candlesByTimeframe["15M"] ?? [], new Date(), dailyOpen, weeklyOpen);
 
     const allStructureEvents = timeframeAnalyses.flatMap((t) => t.structureEvents);
     const liquidity = detectLiquidityPools({
@@ -108,8 +112,17 @@ export async function GET(request: NextRequest) {
     });
 
     const dailyAnalysis = timeframeAnalyses.find((t) => t.timeframe === "1D");
+    const weeklyAnalysis = timeframeAnalyses.find((t) => t.timeframe === "1W");
     const fourHourAnalysis = timeframeAnalyses.find((t) => t.timeframe === "4H");
     const primaryDealingRange = dailyAnalysis?.dealingRange ?? fourHourAnalysis?.dealingRange ?? null;
+
+    const regime = detectMarketRegime({
+      dailyCandles: bundle.candlesByTimeframe["1D"] ?? [],
+      fourHourCandles: bundle.candlesByTimeframe["4H"] ?? [],
+      dailyAnalysis,
+      weeklyAnalysis,
+      macro,
+    });
 
     const bias = computeDirectionalBias({
       currentPrice,
@@ -123,6 +136,7 @@ export async function GET(request: NextRequest) {
       primaryDealingRange,
       sessions,
       macro,
+      regime,
     });
 
     // SMT Divergence check between Gold (1D/4H) and DXY (inverse correlation)
@@ -138,6 +152,17 @@ export async function GET(request: NextRequest) {
       }
     }
 
+    const narrative = buildInstitutionalNarrative({
+      currentPrice,
+      timeframes: timeframeAnalyses,
+      liquidityPools: liquidity.pools,
+      sweeps: liquidity.sweeps,
+      primaryDealingRange,
+      sessions,
+      macro,
+      bias,
+    });
+
     // Best-effort persistence to Supabase (non-blocking for response)
     void Promise.all([
       persistBiasSnapshot(bias),
@@ -151,6 +176,7 @@ export async function GET(request: NextRequest) {
         quote: bundle.quote,
         quality: bundle.quality,
         bias,
+        narrative,
         timeframes: timeframeAnalyses,
         liquidity,
         primaryDealingRange,

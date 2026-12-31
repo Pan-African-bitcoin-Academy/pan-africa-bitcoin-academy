@@ -19,6 +19,7 @@ import type {
   DataQualityReport,
   DealingRange,
   DirectionalBiasResult,
+  InstitutionalNarrative,
   LiquidityPool,
   LiquiditySweep,
   MacroSnapshot,
@@ -35,6 +36,7 @@ interface AnalysisResponse {
   quote?: MarketQuote;
   quality?: DataQualityReport;
   bias?: DirectionalBiasResult;
+  narrative?: InstitutionalNarrative;
   timeframes?: TimeframeAnalysis[];
   liquidity?: {
     pools: LiquidityPool[];
@@ -82,7 +84,7 @@ export function JohnyohannesWorkbench() {
   const [loading, setLoading] = useState(true);
   const [autoRefresh, setAutoRefresh] = useState(true);
   const [copyStatus, setCopyStatus] = useState("");
-  const [activeTab, setActiveTab] = useState<"DASHBOARD" | "REPORT" | "HISTORY">("DASHBOARD");
+  const [activeTab, setActiveTab] = useState<"DASHBOARD" | "NARRATIVE" | "REPORT" | "HISTORY">("DASHBOARD");
   const [chartTf, setChartTf] = useState<"1H" | "15M">("1H");
 
   const [liveQuote, setLiveQuote] = useState<MarketQuote | null>(null);
@@ -277,7 +279,7 @@ export function JohnyohannesWorkbench() {
 
           {/* Navigation Tabs */}
           <div className="mt-6 flex flex-wrap gap-2 border-t border-white/10 pt-4">
-            {(["DASHBOARD", "REPORT", "HISTORY"] as const).map((tab) => (
+            {(["DASHBOARD", "NARRATIVE", "REPORT", "HISTORY"] as const).map((tab) => (
               <button
                 key={tab}
                 type="button"
@@ -290,9 +292,11 @@ export function JohnyohannesWorkbench() {
               >
                 {tab === "DASHBOARD"
                   ? "Live Intelligence Dashboard"
-                  : tab === "REPORT"
-                    ? "Structured Daily Report"
-                    : "Bias History & Validation"}
+                  : tab === "NARRATIVE"
+                    ? "Institutional Narrative"
+                    : tab === "REPORT"
+                      ? "Structured Daily Report"
+                      : "Bias History & Validation"}
               </button>
             ))}
           </div>
@@ -354,6 +358,19 @@ export function JohnyohannesWorkbench() {
                   {quality.warnings.length > 0 && (
                     <div className="mt-3 rounded-lg border border-amber-300/20 bg-amber-300/10 px-3 py-2 text-xs text-amber-200">
                       {quality.warnings.join(" ")}
+                    </div>
+                  )}
+                  {bias.decisionMatrix && (
+                    <div className="mt-3 grid grid-cols-2 gap-2 sm:grid-cols-4 text-[11px]">
+                      <div className="rounded-lg bg-[#0b111b] p-2"><span className="text-slate-400 block">1. Directional Bias</span><strong className="text-white">{bias.decisionMatrix.directionalBias}</strong></div>
+                      <div className="rounded-lg bg-[#0b111b] p-2"><span className="text-slate-400 block">2. Condition</span><strong className="text-sky-200">{bias.decisionMatrix.marketCondition}</strong></div>
+                      <div className="rounded-lg bg-[#0b111b] p-2"><span className="text-slate-400 block">3. Setup Readiness</span><strong className="text-amber-200">{bias.decisionMatrix.setupReadiness.replace(/_/g, " ")}</strong></div>
+                      <div className="rounded-lg bg-[#0b111b] p-2"><span className="text-slate-400 block">4. Confirmation</span><strong className="text-emerald-200">{bias.decisionMatrix.confirmationStatus}</strong></div>
+                    </div>
+                  )}
+                  {bias.regime && (
+                    <div className="mt-2 rounded-lg border border-white/10 bg-[#0b111b] px-3 py-2 text-xs text-slate-300">
+                      <strong className="text-white">Regime: {bias.regime.regime.replace(/_/g, " ")}</strong> · {bias.regime.summary}
                     </div>
                   )}
                 </div>
@@ -768,11 +785,132 @@ export function JohnyohannesWorkbench() {
                         ? `${macro.calendar.nextHighImpact.name} — ${macro.calendar.nextHighImpact.timeEat}`
                         : macro.calendar.note}
                     </p>
+                    {macro.silverSmt?.available && macro.silverSmt.silverPrice != null && (
+                      <p className="mt-1 text-[11px] text-slate-300">
+                        Silver (SI=F) Reference: ${fmtPrice(macro.silverSmt.silverPrice)}
+                      </p>
+                    )}
+                    {macro.calendar.events.length > 0 && (
+                      <div className="mt-2 max-h-28 space-y-1 overflow-y-auto border-t border-white/10 pt-2">
+                        {macro.calendar.events.slice(0, 4).map((ev) => (
+                          <div key={ev.id} className="flex justify-between gap-2 text-[11px] text-slate-300">
+                            <span className="truncate">{ev.name}</span>
+                            <span className="shrink-0 tabular-nums text-slate-400">
+                              A: {ev.actual ?? "—"} / F: {ev.forecast ?? "—"}
+                            </span>
+                          </div>
+                        ))}
+                      </div>
+                    )}
                   </div>
                 </div>
               )}
             </section>
           </>
+        )}
+
+        {/* Institutional Narrative Tab */}
+        {activeTab === "NARRATIVE" && analysis?.narrative && (
+          <section className="space-y-4">
+            {/* G. Final Institutional Narrative */}
+            <div className="rounded-2xl border border-amber-300/20 bg-[#111821]/90 p-5">
+              <h2 className="text-sm font-bold uppercase tracking-wider text-amber-200">
+                G. Final Institutional Narrative
+              </h2>
+              <dl className="mt-3 grid gap-3 sm:grid-cols-2 text-xs">
+                <div className="rounded-xl bg-[#0b111b] p-3"><dt className="text-slate-400">1. Higher-Timeframe Narrative</dt><dd className="mt-1 text-slate-100">{analysis.narrative.finalNarrative.higherTimeframeNarrative}</dd></div>
+                <div className="rounded-xl bg-[#0b111b] p-3"><dt className="text-slate-400">2. Current Liquidity Narrative</dt><dd className="mt-1 text-slate-100">{analysis.narrative.finalNarrative.liquidityNarrative}</dd></div>
+                <div className="rounded-xl bg-[#0b111b] p-3"><dt className="text-slate-400">3. Price-Delivery Narrative</dt><dd className="mt-1 text-slate-100">{analysis.narrative.finalNarrative.priceDeliveryNarrative}</dd></div>
+                <div className="rounded-xl bg-[#0b111b] p-3"><dt className="text-slate-400">4. Next Likely Liquidity Destination</dt><dd className="mt-1 font-semibold text-amber-200">{analysis.narrative.finalNarrative.nextLikelyDestination}</dd></div>
+                <div className="rounded-xl bg-[#0b111b] p-3"><dt className="text-slate-400">5. Required Confirmation</dt><dd className="mt-1 text-slate-100">{analysis.narrative.finalNarrative.requiredConfirmation}</dd></div>
+                <div className="rounded-xl bg-[#0b111b] p-3"><dt className="text-slate-400">6. Bias Invalidation</dt><dd className="mt-1 text-rose-300">{analysis.narrative.finalNarrative.biasInvalidation}</dd></div>
+                <div className="rounded-xl bg-[#0b111b] p-3 sm:col-span-2"><dt className="text-slate-400">7. Setup Readiness</dt><dd className="mt-1 font-semibold text-white">{analysis.narrative.finalNarrative.readinessConclusion}</dd></div>
+              </dl>
+            </div>
+
+            {/* D. Confirmed vs Developing vs Unconfirmed */}
+            <div className="grid gap-4 lg:grid-cols-3 text-xs">
+              <div className="rounded-2xl border border-emerald-400/20 bg-emerald-950/15 p-5">
+                <h3 className="font-bold uppercase tracking-wider text-emerald-300">D1. Confirmed</h3>
+                <ul className="mt-2 list-disc space-y-1.5 pl-4 text-slate-200">
+                  {analysis.narrative.states.confirmed.map((item, idx) => <li key={idx}>{item}</li>)}
+                </ul>
+              </div>
+              <div className="rounded-2xl border border-amber-300/20 bg-amber-950/15 p-5">
+                <h3 className="font-bold uppercase tracking-wider text-amber-200">D2. Developing</h3>
+                <ul className="mt-2 list-disc space-y-1.5 pl-4 text-slate-200">
+                  {analysis.narrative.states.developing.map((item, idx) => <li key={idx}>{item}</li>)}
+                </ul>
+              </div>
+              <div className="rounded-2xl border border-slate-500/30 bg-[#111821]/90 p-5">
+                <h3 className="font-bold uppercase tracking-wider text-slate-300">D3. Unconfirmed</h3>
+                <ul className="mt-2 list-disc space-y-1.5 pl-4 text-slate-300">
+                  {analysis.narrative.states.unconfirmed.map((item, idx) => <li key={idx}>{item}</li>)}
+                </ul>
+              </div>
+            </div>
+
+            {/* A. What Has Happened & B/C. Now & Next */}
+            <div className="grid gap-4 lg:grid-cols-2 text-xs">
+              <div className="rounded-2xl border border-white/10 bg-[#111821]/90 p-5">
+                <h3 className="text-sm font-bold uppercase tracking-wider text-white">A. What Has Happened?</h3>
+                <div className="mt-3 space-y-2">
+                  {analysis.narrative.whatHasHappened.map((ev, idx) => (
+                    <div key={idx} className="rounded-lg bg-[#0b111b] p-2.5">
+                      <div className="flex items-center justify-between text-[11px] text-amber-200">
+                        <span className="font-semibold">{ev.timeframe} · {ev.category} ({ev.price})</span>
+                        <span className="text-slate-400">{ev.timestampEat}</span>
+                      </div>
+                      <p className="mt-1 text-slate-200">{ev.description}</p>
+                    </div>
+                  ))}
+                </div>
+              </div>
+
+              <div className="space-y-4">
+                <div className="rounded-2xl border border-white/10 bg-[#111821]/90 p-5">
+                  <h3 className="text-sm font-bold uppercase tracking-wider text-white">B. What Is Happening Now?</h3>
+                  <div className="mt-2 space-y-1.5 text-slate-200">
+                    <p><strong>Structure:</strong> {analysis.narrative.whatIsHappeningNow.currentStructure}</p>
+                    <p><strong>Dealing Range:</strong> {analysis.narrative.whatIsHappeningNow.dealingRangePosition}</p>
+                    <p><strong>Phase / Focus:</strong> {analysis.narrative.whatIsHappeningNow.deliveryPhase} · {analysis.narrative.whatIsHappeningNow.liquidityFocus.replace(/_/g, " ")}</p>
+                    <p><strong>PD Array:</strong> {analysis.narrative.whatIsHappeningNow.approachingPdArray}</p>
+                  </div>
+                </div>
+
+                <div className="rounded-2xl border border-white/10 bg-[#111821]/90 p-5">
+                  <h3 className="text-sm font-bold uppercase tracking-wider text-white">F. Bias Transition Monitoring</h3>
+                  <p className="mt-1 text-slate-400">{analysis.narrative.biasTransitions.antiNoiseRule}</p>
+                  <p className="mt-2 font-semibold text-amber-200">To Neutral:</p>
+                  <ul className="list-disc pl-4 text-slate-200">
+                    {analysis.narrative.biasTransitions.toNeutral.map((t, i) => <li key={i}>{t}</li>)}
+                  </ul>
+                  <p className="mt-2 font-semibold text-rose-300">To Opposite Bias:</p>
+                  <ul className="list-disc pl-4 text-slate-200">
+                    {analysis.narrative.biasTransitions.toOpposite.map((t, i) => <li key={i}>{t}</li>)}
+                  </ul>
+                </div>
+              </div>
+            </div>
+
+            {/* E. Multi-Timeframe PD Array Interaction */}
+            {analysis.narrative.pdArrayInteractions.length > 0 && (
+              <div className="rounded-2xl border border-white/10 bg-[#111821]/90 p-5 text-xs">
+                <h3 className="text-sm font-bold uppercase tracking-wider text-white">
+                  E. Multi-Timeframe PD Array Interactions
+                </h3>
+                <div className="mt-3 grid gap-3 sm:grid-cols-2">
+                  {analysis.narrative.pdArrayInteractions.map((inter, idx) => (
+                    <div key={idx} className="rounded-xl bg-[#0b111b] p-3 space-y-1">
+                      <p className="text-emerald-300">Bullish ({inter.bullishTimeframe}): {inter.bullishRange} · {inter.bullishMitigation}</p>
+                      <p className="text-rose-300">Bearish ({inter.bearishTimeframe}): {inter.bearishRange} · {inter.bearishMitigation}</p>
+                      <p className="text-slate-400">{inter.ltfReaction} · Controlling: <strong className="text-white">{inter.controllingArray}</strong></p>
+                    </div>
+                  ))}
+                </div>
+              </div>
+            )}
+          </section>
         )}
 
         {/* Structured Daily Report Tab */}

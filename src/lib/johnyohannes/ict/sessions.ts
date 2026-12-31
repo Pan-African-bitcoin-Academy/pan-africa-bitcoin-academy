@@ -96,7 +96,12 @@ function computeSessionRange(
  * - NY Kill Zone / AM: 07:00 - 11:00 NY -> 14:00 - 18:00 EAT (DST) / 15:00 - 19:00 EAT (Std)
  * - London Close: 10:00 - 12:00 NY -> 17:00 - 19:00 EAT (DST) / 18:00 - 20:00 EAT (Std)
  */
-export function analyzeSessions(intradayCandles: Candle[], now = new Date()): SessionAnalysis {
+export function analyzeSessions(
+  intradayCandles: Candle[],
+  now = new Date(),
+  dailyOpen: number | null = null,
+  weeklyOpen: number | null = null,
+): SessionAnalysis {
   const ukOffsetMin = getTimeZoneOffsetMinutes(now, "Europe/London");
   const usOffsetMin = getTimeZoneOffsetMinutes(now, "America/New_York");
   const ukDstActive = ukOffsetMin === 60;
@@ -172,18 +177,26 @@ export function analyzeSessions(intradayCandles: Candle[], now = new Date()): Se
   const nyKillStart = nyStartMin;
   const nyKillEnd = (10 * 60 + nyToEatShiftMin) % 1440;
   const nyAmEnd = (11 * 60 + nyToEatShiftMin) % 1440;
+  const overlapStart = (8 * 60 + nyToEatShiftMin) % 1440; // 08:00 NY (13:00 UTC)
+  const overlapEnd = (11 * 60 + nyToEatShiftMin) % 1440; // 11:00 NY (16:00 UTC)
   const londonCloseStart = (10 * 60 + nyToEatShiftMin) % 1440;
   const londonCloseEnd = (12 * 60 + nyToEatShiftMin) % 1440;
+  const nyPmStart = (13 * 60 + nyToEatShiftMin) % 1440;
+  const nyPmEnd = (16 * 60 + nyToEatShiftMin) % 1440;
 
   let activeKillZone: SessionAnalysis["activeKillZone"] = "NONE";
   if (minutesOfDay >= londonStartMin && minutesOfDay < londonEndMin) {
     activeKillZone = "LONDON_KILL_ZONE";
   } else if (minutesOfDay >= nyKillStart && minutesOfDay < nyKillEnd) {
     activeKillZone = "NY_KILL_ZONE";
+  } else if (minutesOfDay >= overlapStart && minutesOfDay < overlapEnd) {
+    activeKillZone = "LONDON_NY_OVERLAP";
   } else if (minutesOfDay >= nyKillEnd && minutesOfDay < nyAmEnd) {
     activeKillZone = "NY_AM";
   } else if (minutesOfDay >= londonCloseStart && minutesOfDay < londonCloseEnd) {
     activeKillZone = "LONDON_CLOSE";
+  } else if (minutesOfDay >= nyPmStart && minutesOfDay < nyPmEnd) {
+    activeKillZone = "NY_PM";
   }
 
   // NY Midnight Open (00:00 NY = nyToEatShiftMin in EAT)
@@ -197,16 +210,24 @@ export function analyzeSessions(intradayCandles: Candle[], now = new Date()): Se
   });
 
   let judasSwingDetected: string | null = null;
-  if (london.sweptPreviousHigh && !london.sweptPreviousLow) {
-    judasSwingDetected = "London swept Asian High (potential bearish Judas Swing if displacement follows).";
-  } else if (london.sweptPreviousLow && !london.sweptPreviousHigh) {
-    judasSwingDetected = "London swept Asian Low (potential bullish Judas Swing if displacement follows).";
+  let amdEvidence = "Awaiting session sweep + structural confirmation before classifying manipulation.";
+  if (london.sweptPreviousHigh && !london.sweptPreviousLow && london.open != null) {
+    judasSwingDetected = "London swept Asian High (candidate bearish Judas Swing; confirm with displacement/MSS lower).";
+    amdEvidence = "Asian range formed; London raided Asian High (requires bearish MSS to confirm manipulation).";
+  } else if (london.sweptPreviousLow && !london.sweptPreviousHigh && london.open != null) {
+    judasSwingDetected = "London swept Asian Low (candidate bullish Judas Swing; confirm with displacement/MSS higher).";
+    amdEvidence = "Asian range formed; London raided Asian Low (requires bullish MSS to confirm manipulation).";
   }
 
   let powerOfThreePhase: SessionAnalysis["powerOfThreePhase"] = "UNCLEAR";
-  if (activeSession === "ASIAN") powerOfThreePhase = "ACCUMULATION";
-  else if (activeSession === "LONDON") powerOfThreePhase = "MANIPULATION";
-  else if (activeSession === "NEW_YORK") powerOfThreePhase = "DISTRIBUTION";
+  if (activeSession === "ASIAN") {
+    powerOfThreePhase = "ACCUMULATION";
+    amdEvidence = "Asian session range building liquidity above/below.";
+  } else if (activeSession === "LONDON") {
+    powerOfThreePhase = judasSwingDetected ? "MANIPULATION" : "UNCLEAR";
+  } else if (activeSession === "NEW_YORK") {
+    powerOfThreePhase = "DISTRIBUTION";
+  }
 
   const narrative: string[] = [
     `Active session: ${activeSession} (Kill Zone: ${activeKillZone}).`,
@@ -226,8 +247,11 @@ export function analyzeSessions(intradayCandles: Candle[], now = new Date()): Se
     newYork,
     nyMidnightOpen: nyMidnightCandle?.open ?? null,
     eatMidnightOpen: eatMidnightCandle?.open ?? null,
+    dailyOpen,
+    weeklyOpen,
     judasSwingDetected,
     powerOfThreePhase,
+    amdEvidence,
     narrative,
   };
 }

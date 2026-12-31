@@ -120,6 +120,25 @@ export function detectLiquidityPools(params: {
     const distanceFromPrice = side === "BSL" ? price - currentPrice : currentPrice - price;
     const distancePercent = currentPrice > 0 ? (distanceFromPrice / currentPrice) * 100 : 0;
 
+    let hierarchyTier: LiquidityPool["hierarchyTier"] = "INTERNAL_RANGE";
+    let priorityRank = 50;
+    if (category === "PMH" || category === "PML" || category === "PWH" || category === "PWL") {
+      hierarchyTier = "EXTERNAL_HTF";
+      priorityRank = 100;
+    } else if (category === "PDH" || category === "PDL") {
+      hierarchyTier = "PERIOD_KEY";
+      priorityRank = 90;
+    } else if (category === "EQUAL_HIGHS" || category === "EQUAL_LOWS") {
+      hierarchyTier = "EQUAL_POOL";
+      priorityRank = 80;
+    } else if (category === "SWING_HIGH" || category === "SWING_LOW") {
+      hierarchyTier = timeframe === "1D" ? "EXTERNAL_HTF" : "INTERNAL_RANGE";
+      priorityRank = timeframe === "1D" ? 85 : timeframe === "4H" ? 70 : 55;
+    } else if (category === "SESSION_HIGH" || category === "SESSION_LOW") {
+      hierarchyTier = "SESSION_POOL";
+      priorityRank = 65;
+    }
+
     pools.push({
       id: `${timeframe}-${category}-${time}`,
       side,
@@ -131,6 +150,8 @@ export function detectLiquidityPools(params: {
       status: evalResult.status,
       distanceFromPrice: Number(distanceFromPrice.toFixed(2)),
       distancePercent: Number(distancePercent.toFixed(3)),
+      hierarchyTier,
+      priorityRank,
     });
 
     if (evalResult.sweepCandle) {

@@ -210,6 +210,22 @@ export function detectMarketStructure(
         const retraced = closed
           .slice(i + 1)
           .some((later) => (dir === "BULLISH" ? later.low <= midpoint : later.high >= midpoint));
+        const closingPosition =
+          range > 0 ? Number((((candle.close - candle.low) / range) * 100).toFixed(1)) : 50;
+        const nextTwo = closed.slice(i + 1, i + 3);
+        const followThroughMaintained =
+          nextTwo.length === 0
+            ? true
+            : nextTwo.every((later) =>
+                dir === "BULLISH" ? later.close >= midpoint : later.close <= midpoint,
+              );
+
+        let qualityScore = 30;
+        if (bodyRatio >= 0.72) qualityScore += 15;
+        if (atrMultiple >= 1.8) qualityScore += 15;
+        if (createdFvg) qualityScore += 15;
+        if (brokeStructure) qualityScore += 15;
+        if (followThroughMaintained) qualityScore += 10;
 
         displacements.push({
           id: `${timeframe}-DISP-${candle.time}`,
@@ -220,6 +236,9 @@ export function detectMarketStructure(
           low: candle.low,
           bodyRatio: Number(bodyRatio.toFixed(2)),
           atrMultiple: Number(atrMultiple.toFixed(2)),
+          closingPosition,
+          followThroughMaintained,
+          qualityScore: Math.min(100, qualityScore),
           createdFvg,
           brokeStructure,
           retraced,
