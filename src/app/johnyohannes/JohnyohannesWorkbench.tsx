@@ -1,10 +1,21 @@
 "use client";
 
 import { useCallback, useEffect, useState } from "react";
+import {
+  Area,
+  AreaChart,
+  CartesianGrid,
+  ReferenceLine,
+  ResponsiveContainer,
+  Tooltip,
+  XAxis,
+  YAxis,
+} from "recharts";
 import type {
   BiasChangeEntry,
   BiasDirection,
   BiasHistoryEntry,
+  Candle,
   DataQualityReport,
   DealingRange,
   DirectionalBiasResult,
@@ -34,6 +45,10 @@ interface AnalysisResponse {
   primaryDealingRange?: DealingRange | null;
   sessions?: SessionAnalysis;
   macro?: MacroSnapshot;
+  chartCandles?: {
+    "1H": Candle[];
+    "15M": Candle[];
+  };
 }
 
 interface HistoryResponse {
@@ -68,6 +83,7 @@ export function JohnyohannesWorkbench() {
   const [autoRefresh, setAutoRefresh] = useState(true);
   const [copyStatus, setCopyStatus] = useState("");
   const [activeTab, setActiveTab] = useState<"DASHBOARD" | "REPORT" | "HISTORY">("DASHBOARD");
+  const [chartTf, setChartTf] = useState<"1H" | "15M">("1H");
 
   const [liveQuote, setLiveQuote] = useState<MarketQuote | null>(null);
   const [liveQuoteProvider, setLiveQuoteProvider] = useState<string | null>(null);
@@ -437,6 +453,96 @@ export function JohnyohannesWorkbench() {
               </section>
             )}
 
+            {/* Visual ICT Price & Key Levels Chart */}
+            {analysis?.chartCandles && analysis.chartCandles[chartTf]?.length > 0 && (
+              <section className="rounded-2xl border border-white/10 bg-[#111821]/90 p-5">
+                <div className="flex flex-wrap items-center justify-between gap-3">
+                  <div>
+                    <h2 className="text-sm font-bold uppercase tracking-wider text-white">
+                      Price Structure & ICT Levels ({chartTf})
+                    </h2>
+                    <p className="text-xs text-slate-400">
+                      Unified analysis feed with Equilibrium, Nearest BSL (green), and Nearest SSL (red)
+                    </p>
+                  </div>
+                  <div className="flex gap-1.5">
+                    {(["1H", "15M"] as const).map((tf) => (
+                      <button
+                        key={tf}
+                        type="button"
+                        onClick={() => setChartTf(tf)}
+                        className={`rounded-lg px-2.5 py-1 text-xs font-semibold ${
+                          chartTf === tf
+                            ? "bg-amber-300 text-slate-950"
+                            : "bg-white/5 text-slate-300 hover:bg-white/10"
+                        }`}
+                      >
+                        {tf}
+                      </button>
+                    ))}
+                  </div>
+                </div>
+                <div className="mt-4 h-64 w-full">
+                  <ResponsiveContainer width="100%" height="100%">
+                    <AreaChart
+                      data={analysis.chartCandles[chartTf].map((c) => ({
+                        time: c.time.slice(5, 16).replace("T", " "),
+                        close: c.close,
+                      }))}
+                    >
+                      <defs>
+                        <linearGradient id="goldFill" x1="0" y1="0" x2="0" y2="1">
+                          <stop offset="5%" stopColor="#fcd34d" stopOpacity={0.35} />
+                          <stop offset="95%" stopColor="#fcd34d" stopOpacity={0.02} />
+                        </linearGradient>
+                      </defs>
+                      <CartesianGrid stroke="rgba(255,255,255,0.06)" vertical={false} />
+                      <XAxis dataKey="time" tick={{ fill: "#94a3b8", fontSize: 10 }} minTickGap={30} />
+                      <YAxis
+                        domain={["auto", "auto"]}
+                        tick={{ fill: "#94a3b8", fontSize: 10 }}
+                        width={62}
+                        tickFormatter={(v: number) => `$${v.toFixed(0)}`}
+                      />
+                      <Tooltip
+                        contentStyle={{
+                          backgroundColor: "#0b111b",
+                          border: "1px solid rgba(255,255,255,0.12)",
+                          borderRadius: "0.75rem",
+                          fontSize: "12px",
+                        }}
+                      />
+                      <Area type="monotone" dataKey="close" stroke="#fcd34d" strokeWidth={2} fill="url(#goldFill)" />
+                      {dealingRange && (
+                        <ReferenceLine
+                          y={dealingRange.equilibrium}
+                          stroke="#38bdf8"
+                          strokeDasharray="4 4"
+                          label={{ value: `Eq $${fmtPrice(dealingRange.equilibrium)}`, fill: "#38bdf8", fontSize: 10, position: "insideTopLeft" }}
+                        />
+                      )}
+                      {bias?.nearestBsl && (
+                        <ReferenceLine
+                          y={bias.nearestBsl.price}
+                          stroke="#34d399"
+                          strokeDasharray="3 3"
+                          label={{ value: `BSL $${fmtPrice(bias.nearestBsl.price)}`, fill: "#34d399", fontSize: 10, position: "insideTopRight" }}
+                        />
+                      )}
+                      {bias?.nearestSsl && (
+                        <ReferenceLine
+                          y={bias.nearestSsl.price}
+                          stroke="#fb7185"
+                          strokeDasharray="3 3"
+                          label={{ value: `SSL $${fmtPrice(bias.nearestSsl.price)}`, fill: "#fb7185", fontSize: 10, position: "insideBottomRight" }}
+                        />
+                      )}
+                    </AreaChart>
+                  </ResponsiveContainer>
+                </div>
+              </section>
+            )}
+
             {/* B2. Independent Monthly / Weekly / Daily / 4H Dealing Ranges */}
             {analysis?.timeframes && (
               <section className="rounded-2xl border border-white/10 bg-[#111821]/90 p-5">
@@ -586,6 +692,12 @@ export function JohnyohannesWorkbench() {
                         {macro.dxy.available ? macro.dxy.price : "DATA UNAVAILABLE"}
                       </p>
                       <p className="mt-1 text-slate-400">{macro.dxy.note}</p>
+                      {macro.dxy.structureSummary && (
+                        <p className="mt-1 text-[11px] text-sky-300">{macro.dxy.structureSummary}</p>
+                      )}
+                      {macro.dxy.smtDivergence && (
+                        <p className="mt-1 text-[11px] text-amber-200">{macro.dxy.smtDivergence}</p>
+                      )}
                     </div>
                     <div className="rounded-xl border border-white/10 bg-[#0b111b] p-3">
                       <p className="text-slate-400">US Treasury & Real Yields</p>
@@ -659,7 +771,30 @@ export function JohnyohannesWorkbench() {
             </div>
 
             <div className="rounded-2xl border border-white/10 bg-[#111821]/90 p-5">
-              <h2 className="text-sm font-bold uppercase tracking-wider text-white">Recent Bias Snapshots</h2>
+              <div className="flex flex-wrap items-center justify-between gap-3">
+                <div>
+                  <h2 className="text-sm font-bold uppercase tracking-wider text-white">Recent Bias Snapshots</h2>
+                  <p className="mt-1 text-xs text-slate-400">
+                    Bullish Acc: {history?.metrics.bullishAccuracyPct != null ? `${history.metrics.bullishAccuracyPct}%` : "N/A"} · Bearish Acc:{" "}
+                    {history?.metrics.bearishAccuracyPct != null ? `${history.metrics.bearishAccuracyPct}%` : "N/A"} · Avg MFE:{" "}
+                    {history?.metrics.avgMfe != null ? `$${fmtPrice(history.metrics.avgMfe)}` : "N/A"} · Avg MAE:{" "}
+                    {history?.metrics.avgMae != null ? `$${fmtPrice(history.metrics.avgMae)}` : "N/A"}
+                  </p>
+                </div>
+                <button
+                  type="button"
+                  onClick={async () => {
+                    const res = await fetch("/api/johnyohannes/history", { method: "POST" });
+                    if (res.ok) {
+                      const json = (await res.json()) as HistoryResponse;
+                      setHistory(json);
+                    }
+                  }}
+                  className="rounded-xl border border-amber-300/30 bg-amber-300/15 px-3 py-1.5 text-xs font-semibold text-amber-100 transition hover:bg-amber-300/25"
+                >
+                  Run 24h Validation
+                </button>
+              </div>
               {!history?.dbAvailable ? (
                 <p className="mt-3 text-xs text-amber-200">
                   Supabase history tables are not yet migrated. Apply `supabase/migrations/20261231213000_johnyohannes_ict_gold.sql` to enable persistent bias history and validation.

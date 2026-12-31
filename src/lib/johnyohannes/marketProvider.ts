@@ -52,6 +52,32 @@ export interface MultiTimeframeMarketBundle {
   quality: DataQualityReport;
 }
 
+const HTF_CACHE_TTL_MS: Partial<Record<Timeframe, number>> = {
+  "1MO": 10 * 60_000,
+  "1W": 10 * 60_000,
+  "1D": 10 * 60_000,
+  "4H": 3 * 60_000,
+};
+
+const candleCache = new Map<string, { expiresAt: number; candles: Candle[] }>();
+
+function getCachedCandles(providerKey: string, timeframe: Timeframe): Candle[] | null {
+  const ttl = HTF_CACHE_TTL_MS[timeframe];
+  if (!ttl) return null;
+  const entry = candleCache.get(`${providerKey}:${timeframe}`);
+  if (!entry || Date.now() > entry.expiresAt) return null;
+  return entry.candles;
+}
+
+function setCachedCandles(providerKey: string, timeframe: Timeframe, candles: Candle[]): void {
+  const ttl = HTF_CACHE_TTL_MS[timeframe];
+  if (!ttl || candles.length === 0) return;
+  candleCache.set(`${providerKey}:${timeframe}`, {
+    expiresAt: Date.now() + ttl,
+    candles,
+  });
+}
+
 function inspectCandleQuality(candles: Candle[], timeframe: Timeframe) {
   let missing = 0;
   let abnormalGaps = 0;
@@ -93,13 +119,18 @@ async function fetchFromOanda(timeframes: Timeframe[]): Promise<MultiTimeframeMa
   priceUrl.searchParams.set("instruments", "XAU_USD");
 
   const candleRequests = timeframes.map(async (tf) => {
+    const cached = getCachedCandles(`oanda:${environment}`, tf);
+    if (cached) return [tf, cached] as const;
+
     const gran = TIMEFRAME_TO_OANDA[tf];
     const url = new URL(`${baseUrl}/accounts/${account}/instruments/XAU_USD/candles`);
     url.searchParams.set("granularity", gran);
     url.searchParams.set("count", String(Math.min(TIMEFRAME_COUNTS[tf], OANDA_GRANULARITIES[gran].count)));
     url.searchParams.set("price", "MBA");
     const payload = await fetchOandaJson(url);
-    return [tf, normalizeOandaCandles(payload)] as const;
+    const normalized = normalizeOandaCandles(payload);
+    setCachedCandles(`oanda:${environment}`, tf, normalized);
+    return [tf, normalized] as const;
   });
 
   const [quotePayload, ...candleEntries] = await Promise.all([
@@ -157,5 +188,27 @@ export async function fetchLiveXauusdBundle(
   if (hasOanda) {
     return fetchFromOanda(timeframes);
   }
-  return fetchYahooGoldBundle(timeframes);
+
+  // Use HTF cache for Yahoo Finance as well
+  const uncached: Timeframe[] = [];
+  const cachedMap: Partial<Record<Timeframe, Candle[]>> = {};
+  for (const tf of timeframes) {
+    const cached = getCachedCandles("yahoo:GC=F", tf);
+    if (cached) cachedMap[tf] = cached;
+    else uncached.push(tf);
+  }
+
+  const freshBundle = await fetchYahooGoldBundle(uncached.length > 0 ? uncached : ["1M"]);
+  for (const tf of uncached) {
+    const candles = freshBundle.candlesByTimeframe[tf];
+    if (candles) setCachedCandles("yahoo:GC=F", tf, candles);
+  }
+
+  return {
+    ...freshBundle,
+    candlesByTimeframe: {
+      ...freshBundle.candlesByTimeframe,
+      ...cachedMap,
+    },
+  };
 }

@@ -121,6 +121,19 @@ export async function GET(request: NextRequest) {
       macro,
     });
 
+    // SMT Divergence check between Gold (1D/4H) and DXY (inverse correlation)
+    if (macro.dxy.available && dailyAnalysis) {
+      if (dailyAnalysis.direction === "BULLISH" && macro.dxy.direction === "BULLISH") {
+        macro.dxy.smtDivergence =
+          "SMT Divergence: Both Gold (1D) and DXY are printing bullish structure — watch for institutional manipulation or safe-haven decoupling.";
+      } else if (dailyAnalysis.direction === "BEARISH" && macro.dxy.direction === "BEARISH") {
+        macro.dxy.smtDivergence =
+          "SMT Divergence: Both Gold (1D) and DXY are printing bearish structure — conflicting inverse correlation.";
+      } else {
+        macro.dxy.smtDivergence = null;
+      }
+    }
+
     // Best-effort persistence to Supabase (non-blocking for response)
     void Promise.all([
       persistBiasSnapshot(bias),
@@ -139,6 +152,10 @@ export async function GET(request: NextRequest) {
         primaryDealingRange,
         sessions,
         macro,
+        chartCandles: {
+          "1H": (bundle.candlesByTimeframe["1H"] ?? []).slice(-72),
+          "15M": (bundle.candlesByTimeframe["15M"] ?? []).slice(-72),
+        },
       },
       { headers: { "Cache-Control": "private, no-store" } },
     );

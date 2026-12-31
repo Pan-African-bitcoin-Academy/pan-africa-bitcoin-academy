@@ -93,6 +93,140 @@ export async function persistBiasSnapshot(bias: DirectionalBiasResult): Promise<
   }
 }
 
+export async function evaluateMatureBiasReports(
+  fallbackHourlyCandles: Candle[] = [],
+): Promise<{ evaluatedCount: number }> {
+  const nowMs = Date.now();
+  const cutoffIso = new Date(nowMs - 24 * 3_600_000).toISOString();
+
+  const { data: matureReports, error } = await supabaseAdmin
+    .from("johnyohannes_bias_reports")
+    .select("id, data_timestamp, current_price, bias, target_price, invalidation_price, evaluation_horizon_hours")
+    .lte("data_timestamp", cutoffIso)
+    .order("data_timestamp", { ascending: false })
+    .limit(20);
+
+  if (error || !matureReports || matureReports.length === 0) {
+    return { evaluatedCount: 0 };
+  }
+
+  const { data: existingVals } = await supabaseAdmin
+    .from("johnyohannes_bias_validations")
+    .select("report_id")
+    .in(
+      "report_id",
+      matureReports.map((r) => r.id),
+    );
+  const alreadyEvaluated = new Set((existingVals ?? []).map((v) => String(v.report_id)));
+  const pending = matureReports.filter((r) => !alreadyEvaluated.has(String(r.id)));
+  if (pending.length === 0) return { evaluatedCount: 0 };
+
+  const { data: storedCandles } = await supabaseAdmin
+    .from("johnyohannes_candles")
+    .select("candle_time, open, high, low, close, volume, complete")
+    .eq("timeframe", "1H")
+    .order("candle_time", { ascending: true })
+    .limit(720);
+
+  const hourlyCandles: Candle[] =
+    storedCandles && storedCandles.length > 0
+      ? storedCandles.map((c) => ({
+          time: String(c.candle_time),
+          open: Number(c.open),
+          high: Number(c.high),
+          low: Number(c.low),
+          close: Number(c.close),
+          volume: Number(c.volume ?? 0),
+          complete: Boolean(c.complete),
+        }))
+      : fallbackHourlyCandles;
+
+  if (hourlyCandles.length === 0) return { evaluatedCount: 0 };
+
+  let evaluatedCount = 0;
+  for (const report of pending) {
+    const startMs = Date.parse(String(report.data_timestamp));
+    const horizonHours = Number(report.evaluation_horizon_hours ?? 24);
+    const endMs = startMs + horizonHours * 3_600_000;
+    if (nowMs < endMs) continue;
+
+    const windowCandles = hourlyCandles.filter((c) => {
+      const t = Date.parse(c.time);
+      return t > startMs && t <= endMs;
+    });
+    if (windowCandles.length === 0) continue;
+
+    const startPrice = Number(report.current_price);
+    const endPrice = windowCandles[windowCandles.length - 1].close;
+    const highestPrice = Math.max(...windowCandles.map((c) => c.high));
+    const lowestPrice = Math.min(...windowCandles.map((c) => c.low));
+    const targetPrice = report.target_price != null ? Number(report.target_price) : null;
+    const invalidationPrice = report.invalidation_price != null ? Number(report.invalidation_price) : null;
+    const bias = String(report.bias);
+
+    let targetReached = false;
+    let invalidationHit = false;
+    let hoursToTarget: number | null = null;
+
+    for (const c of windowCandles) {
+      if (targetPrice != null && !targetReached) {
+        const hit = bias === "BULLISH" ? c.high >= targetPrice : bias === "BEARISH" ? c.low <= targetPrice : false;
+        if (hit) {
+          targetReached = true;
+          hoursToTarget = Number(((Date.parse(c.time) - startMs) / 3_600_000).toFixed(2));
+        }
+      }
+      if (invalidationPrice != null && !invalidationHit) {
+        const inv =
+          bias === "BULLISH" ? c.low <= invalidationPrice : bias === "BEARISH" ? c.high >= invalidationPrice : false;
+        if (inv) invalidationHit = true;
+      }
+    }
+
+    const mfe =
+      bias === "BULLISH"
+        ? Math.max(0, highestPrice - startPrice)
+        : bias === "BEARISH"
+          ? Math.max(0, startPrice - lowestPrice)
+          : 0;
+    const mae =
+      bias === "BULLISH"
+        ? Math.max(0, startPrice - lowestPrice)
+        : bias === "BEARISH"
+          ? Math.max(0, highestPrice - startPrice)
+          : 0;
+
+    const directionCorrect =
+      bias === "BULLISH"
+        ? (targetReached && !invalidationHit) || endPrice > startPrice
+        : bias === "BEARISH"
+          ? (targetReached && !invalidationHit) || endPrice < startPrice
+          : null;
+
+    const { error: upsertError } = await supabaseAdmin.from("johnyohannes_bias_validations").upsert(
+      {
+        report_id: report.id,
+        horizon_hours: horizonHours,
+        start_price: startPrice,
+        end_price: endPrice,
+        highest_price: highestPrice,
+        lowest_price: lowestPrice,
+        target_reached: targetReached,
+        invalidation_hit: invalidationHit,
+        direction_correct: directionCorrect,
+        mfe: Number(mfe.toFixed(2)),
+        mae: Number(mae.toFixed(2)),
+        hours_to_target: hoursToTarget,
+      },
+      { onConflict: "report_id,horizon_hours" },
+    );
+
+    if (!upsertError) evaluatedCount += 1;
+  }
+
+  return { evaluatedCount };
+}
+
 export async function fetchBiasHistoryAndMetrics(): Promise<{
   reports: BiasHistoryEntry[];
   changes: BiasChangeEntry[];
@@ -112,7 +246,7 @@ export async function fetchBiasHistoryAndMetrics(): Promise<{
       .limit(20),
     supabaseAdmin
       .from("johnyohannes_bias_validations")
-      .select("direction_correct, mfe, mae, hours_to_target")
+      .select("direction_correct, mfe, mae, hours_to_target, johnyohannes_bias_reports(bias)")
       .order("evaluated_at", { ascending: false })
       .limit(100),
   ]);
@@ -158,9 +292,25 @@ export async function fetchBiasHistoryAndMetrics(): Promise<{
     changedAt: String(c.changed_at),
   }));
 
-  const validations = validationsRes.data ?? [];
+  const validations = (validationsRes.data ?? []) as Array<{
+    direction_correct: boolean | null;
+    mfe: number | null;
+    mae: number | null;
+    hours_to_target: number | null;
+    johnyohannes_bias_reports?: { bias?: string } | Array<{ bias?: string }> | null;
+  }>;
   const directionalVals = validations.filter((v) => v.direction_correct !== null);
   const correctCount = directionalVals.filter((v) => v.direction_correct === true).length;
+
+  const getReportBias = (v: (typeof validations)[number]) =>
+    Array.isArray(v.johnyohannes_bias_reports)
+      ? v.johnyohannes_bias_reports[0]?.bias
+      : v.johnyohannes_bias_reports?.bias;
+
+  const bullVals = directionalVals.filter((v) => getReportBias(v) === "BULLISH");
+  const bearVals = directionalVals.filter((v) => getReportBias(v) === "BEARISH");
+  const bullCorrect = bullVals.filter((v) => v.direction_correct === true).length;
+  const bearCorrect = bearVals.filter((v) => v.direction_correct === true).length;
 
   const avg = (nums: number[]) =>
     nums.length ? Number((nums.reduce((a, b) => a + b, 0) / nums.length).toFixed(2)) : null;
@@ -173,8 +323,10 @@ export async function fetchBiasHistoryAndMetrics(): Promise<{
       directionalVals.length > 0
         ? Number(((correctCount / directionalVals.length) * 100).toFixed(1))
         : null,
-    bullishAccuracyPct: null,
-    bearishAccuracyPct: null,
+    bullishAccuracyPct:
+      bullVals.length > 0 ? Number(((bullCorrect / bullVals.length) * 100).toFixed(1)) : null,
+    bearishAccuracyPct:
+      bearVals.length > 0 ? Number(((bearCorrect / bearVals.length) * 100).toFixed(1)) : null,
     neutralFrequencyPct:
       reports.length > 0 ? Number(((neutralCount / reports.length) * 100).toFixed(1)) : null,
     avgMfe: avg(validations.map((v) => Number(v.mfe)).filter(Number.isFinite)),

@@ -260,6 +260,8 @@ export interface MacroSnapshot {
     recentHigh: number | null;
     recentLow: number | null;
     goldRelation: "SUPPORTS_GOLD" | "OPPOSES_GOLD" | "NEUTRAL" | "UNAVAILABLE";
+    structureSummary?: string;
+    smtDivergence?: string | null;
     note: string;
   };
   yields: {

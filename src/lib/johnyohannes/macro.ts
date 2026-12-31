@@ -1,6 +1,7 @@
 import type { BiasDirection, EconomicEvent, MacroNewsItem, MacroSnapshot } from "./types";
 import { formatEatTimestamp } from "./ict/sessions";
-import { fetchYahooChart } from "./yahoo";
+import { detectMarketStructure, detectSwingPoints } from "./ict/structure";
+import { aggregateHourlyTo4H, fetchYahooChart } from "./yahoo";
 
 const HIGH_IMPACT_KEYWORDS = [
   "cpi",
@@ -70,30 +71,48 @@ async function fetchDxy(): Promise<MacroSnapshot["dxy"]> {
     }
   }
 
-  // Free fallback: Yahoo Finance DX-Y.NYB
+  // Free fallback: Yahoo Finance DX-Y.NYB with 1D / 4H / 1H ICT structure
   try {
-    const yahooDxy = await fetchYahooChart("DX-Y.NYB", "1h", "5d");
-    if (yahooDxy.price !== null && yahooDxy.candles.length >= 2) {
-      const latest = yahooDxy.price;
-      const prev = yahooDxy.candles[0].open;
+    const [dxy1D, dxy1H] = await Promise.all([
+      fetchYahooChart("DX-Y.NYB", "1d", "6mo"),
+      fetchYahooChart("DX-Y.NYB", "1h", "1mo"),
+    ]);
+    const dxy4H = aggregateHourlyTo4H(dxy1H.candles);
+    if (dxy1H.price !== null && dxy1H.candles.length >= 2) {
+      const latest = dxy1H.price;
+      const prev = dxy1H.candles[Math.max(0, dxy1H.candles.length - 48)].open;
       const changePct = prev > 0 ? ((latest - prev) / prev) * 100 : 0;
+
+      const s1D = detectMarketStructure(dxy1D.candles, detectSwingPoints(dxy1D.candles, "1D"), "1D");
+      const s4H = detectMarketStructure(dxy4H, detectSwingPoints(dxy4H, "4H"), "4H");
+      const s1H = detectMarketStructure(dxy1H.candles, detectSwingPoints(dxy1H.candles, "1H"), "1H");
+
       const direction: BiasDirection =
-        changePct > 0.12 ? "BULLISH" : changePct < -0.12 ? "BEARISH" : "NEUTRAL";
+        s1D.direction !== "NEUTRAL"
+          ? s1D.direction
+          : changePct > 0.12
+            ? "BULLISH"
+            : changePct < -0.12
+              ? "BEARISH"
+              : "NEUTRAL";
+
       return {
         available: true,
         provider: "Yahoo Finance (DX-Y.NYB)",
         price: Number(latest.toFixed(3)),
         changePercent: Number(changePct.toFixed(2)),
         direction,
-        recentHigh: Math.max(...yahooDxy.candles.map((c) => c.high)),
-        recentLow: Math.min(...yahooDxy.candles.map((c) => c.low)),
+        recentHigh: Math.max(...dxy1H.candles.slice(-48).map((c) => c.high)),
+        recentLow: Math.min(...dxy1H.candles.slice(-48).map((c) => c.low)),
         goldRelation:
           direction === "BULLISH"
             ? "OPPOSES_GOLD"
             : direction === "BEARISH"
               ? "SUPPORTS_GOLD"
               : "NEUTRAL",
-        note: `DXY ${direction.toLowerCase()} (${changePct >= 0 ? "+" : ""}${changePct.toFixed(2)}% over 5D).`,
+        structureSummary: `1D: ${s1D.direction} (${s1D.structureLabel}) · 4H: ${s4H.direction} · 1H: ${s1H.direction}`,
+        smtDivergence: null,
+        note: `DXY ${direction.toLowerCase()} (${changePct >= 0 ? "+" : ""}${changePct.toFixed(2)}% over 48H).`,
       };
     }
   } catch {

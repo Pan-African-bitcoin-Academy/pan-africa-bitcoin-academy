@@ -121,7 +121,7 @@ export async function fetchYahooChart(
   return { price, marketTimeMs, candles };
 }
 
-function aggregateHourlyTo4H(hourly: Candle[]): Candle[] {
+export function aggregateHourlyTo4H(hourly: Candle[]): Candle[] {
   const buckets = new Map<number, Candle[]>();
   const fourHoursMs = 4 * 3_600_000;
 
