@@ -322,16 +322,24 @@ function getHistoryEventChartRange(event: BitcoinHistoryEvent) {
   return { start, end };
 }
 
+function getTradingViewInterval(range: string) {
+  if (range === '1') return { value: '15', label: '15-minute candles' };
+  if (range === '7') return { value: '60', label: '1-hour candles' };
+  if (range === 'max') return { value: 'W', label: 'Weekly candles' };
+  return { value: 'D', label: 'Daily candles' };
+}
+
 function getTradingViewChartUrl(
   currency: string,
   range: string,
   customStart: string,
   customEnd: string,
 ) {
+  const interval = getTradingViewInterval(range);
   const parameters = new URLSearchParams({
     frameElementId: 'tradingview_bitcoin_historical',
     symbol: `BITSTAMP:BTC${currency.toUpperCase()}`,
-    interval: 'D',
+    interval: interval.value,
     hidesidetoolbar: '0',
     symboledit: '1',
     saveimage: '1',
@@ -4395,7 +4403,7 @@ export default function DcaExperience() {
               />
             </div>
             <p className="mt-2 text-xs text-zinc-500">
-              TradingView · BITSTAMP:BTC{marketCurrency.toUpperCase()} · Daily candles · UTC. Feed and history may differ from the market summary above.
+              TradingView · BITSTAMP:BTC{marketCurrency.toUpperCase()} · {getTradingViewInterval(marketDays).label} · UTC. Feed and history may differ from the market summary above.
             </p>
             <details className="mt-4 rounded-xl border border-zinc-200 bg-zinc-50 px-4 py-3">
               <summary className="cursor-pointer text-sm font-medium text-zinc-700">
