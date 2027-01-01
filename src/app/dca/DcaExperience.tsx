@@ -90,6 +90,7 @@ import {
   type PricePoint,
   type ScheduledPurchase,
 } from './dca-calculations';
+import { buildPurchasesCsv } from './purchases-csv';
 
 type Section = 'overview' | 'learn' | 'planner' | 'simulator' | 'dashboard' | 'market';
 type PlanStatus = 'active' | 'paused' | 'archived';
@@ -1814,21 +1815,20 @@ export default function DcaExperience() {
   };
 
   const exportPurchases = () => {
-    const rows = [
-      ['Date', 'Portfolio', 'Amount USD', 'BTC price USD', 'BTC received', 'Fees USD', 'Transaction ID', 'Source', 'Notes'],
-      ...purchases.map((item) => [
-        item.purchaseDate,
-        portfolioLabel(item.planId),
-        item.amountUsd,
-        item.btcPrice,
-        item.btcReceived,
-        item.feesUsd,
-        item.transactionId,
-        item.source,
-        item.notes,
-      ]),
-    ];
-    const csv = rows.map((row) => row.map((value) => `"${String(value).replaceAll('"', '""')}"`).join(',')).join('\r\n');
+    const csv = buildPurchasesCsv(purchases.map((item) => ({
+      purchaseDate: item.purchaseDate,
+      portfolio: portfolioLabel(item.planId),
+      amountUsd: item.amountUsd,
+      btcPrice: item.btcPrice,
+      btcReceived: item.btcReceived,
+      feesUsd: item.feesUsd,
+      transactionId: item.transactionId,
+      source: item.source,
+      notes: item.notes,
+      wallet: wallets.find((wallet) => wallet.id === item.depositedToWalletId)?.label ?? '',
+      isInWallet: item.isInWallet,
+      walletTransferDate: item.walletTransferDate,
+    })));
     const url = URL.createObjectURL(new Blob([csv], { type: 'text/csv;charset=utf-8' }));
     const anchor = document.createElement('a');
     anchor.href = url;
