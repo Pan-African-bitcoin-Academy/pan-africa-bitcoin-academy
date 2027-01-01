@@ -224,6 +224,8 @@ export interface TimeframeAnalysis {
   candleCount: number;
   latestCandleTime: string | null;
   direction: BiasDirection;
+  swingDirection?: BiasDirection;
+  deliveryState?: "EXPANSION" | "RETRACEMENT" | "MSS_SHIFT" | "CONSOLIDATING";
   structureLabel: string;
   swings: SwingPoint[];
   structureEvents: StructureEvent[];
@@ -376,6 +378,24 @@ export interface DecisionMatrix {
   confirmationStatus: "CONFIRMED" | "PENDING" | "NONE";
 }
 
+export interface SetupConfirmationTracker {
+  liquiditySwept: boolean;
+  displacementConfirmed: boolean;
+  mssConfirmed: boolean;
+  fvgFormed: boolean;
+  retracementCompleted: boolean;
+  targetLiquidityIdentified: boolean;
+  invalidationDefined: boolean;
+  completedCount: number;
+  totalChecks: number;
+}
+
+export interface ConsistencyCheckReport {
+  ictConsistencyWarnings: string[];
+  dataIntegrityWarnings: string[];
+  isReliableForLiveConfirmation: boolean;
+}
+
 export interface DirectionalBiasResult {
   timestamp: string;
   timestampEat: string;
@@ -387,6 +407,8 @@ export interface DirectionalBiasResult {
   intradayRelation?: "ALIGNED_CONTINUATION" | "TEMPORARY_RETRACEMENT" | "POTENTIAL_REVERSAL" | "CONFLICTING";
   biasLifecycle?: BiasLifecycleState;
   decisionMatrix?: DecisionMatrix;
+  setupTracker?: SetupConfirmationTracker;
+  consistencyReport?: ConsistencyCheckReport;
   regime?: MarketRegime;
   confidence: ConfidenceLevel;
   htfBiasSummary: string;

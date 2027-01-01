@@ -2,6 +2,8 @@ import type {
   BiasDirection,
   BiasLifecycleState,
   ConfidenceLevel,
+  ConsistencyCheckReport,
+  DataQualityReport,
   DealingRange,
   DecisionMatrix,
   DirectionalBiasResult,
@@ -13,6 +15,7 @@ import type {
   PDArray,
   ScenarioPlan,
   SessionAnalysis,
+  SetupConfirmationTracker,
   Timeframe,
   TimeframeAnalysis,
 } from "../types";
@@ -52,6 +55,7 @@ export function computeDirectionalBias(params: {
   sessions: SessionAnalysis;
   macro: MacroSnapshot;
   regime?: MarketRegime;
+  quality?: DataQualityReport;
 }): DirectionalBiasResult {
   const {
     currentPrice,
@@ -65,6 +69,7 @@ export function computeDirectionalBias(params: {
     sessions,
     macro,
     regime,
+    quality,
   } = params;
 
   const byTf = (tf: Timeframe) => timeframes.find((a) => a.timeframe === tf);
@@ -168,13 +173,21 @@ export function computeDirectionalBias(params: {
     conflicts.push(macro.dxy.smtDivergence);
   }
 
-  // Macro alignment (only when live macro data is available)
+  // Macro alignment (only mention real yields if 10Y TIPS data is actually available)
+  const hasRealYield = macro.yields.realYield10YTips.value !== null;
+  const macroLabel = [
+    macro.dxy.available ? "DXY" : null,
+    macro.yields.available ? (hasRealYield ? "US real yields" : "US 10Y nominal yield") : null,
+  ]
+    .filter(Boolean)
+    .join(" / ");
+
   if (macro.fundamentalAlignment === "SUPPORTS_BULLISH") {
     bullWeight += 1.0;
-    topReasons.push("Macro environment (DXY / real yields) supports higher Gold prices.");
+    topReasons.push(`Macro environment (${macroLabel || "macro"}) supports higher Gold prices.`);
   } else if (macro.fundamentalAlignment === "SUPPORTS_BEARISH") {
     bearWeight += 1.0;
-    topReasons.push("Macro environment (DXY / real yields) creates headwinds for Gold.");
+    topReasons.push(`Macro environment (${macroLabel || "macro"}) creates headwinds for Gold.`);
   } else if (macro.fundamentalAlignment === "CONFLICTING") {
     conflicts.push("Macro signals (DXY vs Treasury yields) are mixed.");
   }
@@ -451,6 +464,80 @@ export function computeDirectionalBias(params: {
           : "NONE",
   };
 
+  // Setup Confirmation Tracker (7-point ICT checklist)
+  const liquiditySwept =
+    primaryBias === "BULLISH"
+      ? latestSweep?.side === "SSL"
+      : primaryBias === "BEARISH"
+        ? latestSweep?.side === "BSL"
+        : Boolean(latestSweep);
+  const displacementConfirmed = Boolean(
+    daily?.displacements.some((d) => d.direction === primaryBias) ||
+      fourHour?.displacements.some((d) => d.direction === primaryBias),
+  );
+  const mssConfirmed = Boolean(
+    fifteenMin?.structureEvents.some((e) => e.kind === "MSS" && e.direction === primaryBias) ||
+      oneHour?.structureEvents.some((e) => e.kind === "MSS" && e.direction === primaryBias),
+  );
+  const fvgFormed = Boolean(
+    (primaryBias === "BULLISH" && keyBullishFvg) || (primaryBias === "BEARISH" && keyBearishFvg),
+  );
+  const retracementCompleted = Boolean(
+    (primaryBias === "BULLISH" && insideBullishIrl) || (primaryBias === "BEARISH" && insideBearishIrl),
+  );
+  const targetLiquidityIdentified = Boolean(dolTargetPool);
+  const invalidationDefined = Boolean(invalidationLevel);
+
+  const checks = [
+    liquiditySwept,
+    displacementConfirmed,
+    mssConfirmed,
+    fvgFormed,
+    retracementCompleted,
+    targetLiquidityIdentified,
+    invalidationDefined,
+  ];
+  const setupTracker: SetupConfirmationTracker = {
+    liquiditySwept,
+    displacementConfirmed,
+    mssConfirmed,
+    fvgFormed,
+    retracementCompleted,
+    targetLiquidityIdentified,
+    invalidationDefined,
+    completedCount: checks.filter(Boolean).length,
+    totalChecks: checks.length,
+  };
+
+  // ICT Narrative Consistency & Data Integrity Checker
+  const ictConsistencyWarnings: string[] = [];
+  const dataIntegrityWarnings: string[] = [];
+
+  for (const tf of timeframes) {
+    if (tf.swingDirection && tf.swingDirection !== "NEUTRAL" && tf.direction !== "NEUTRAL" && tf.swingDirection !== tf.direction) {
+      ictConsistencyWarnings.push(
+        `${tf.timeframe}: Swing sequence is ${tf.swingDirection} while recent delivery/MSS is ${tf.direction} (${tf.deliveryState ?? "RETRACEMENT"}).`,
+      );
+    }
+  }
+  if (quality?.quoteIsStale) {
+    dataIntegrityWarnings.push("Analysis candle/quote feed is stale or market is closed — treat live confirmation as pending.");
+  }
+  if (quality?.spotReference) {
+    dataIntegrityWarnings.push(
+      `ICT levels are computed strictly on ${provider} ($${currentPrice.toFixed(2)}); Spot XAU/USD ($${quality.spotReference.quote.mid.toFixed(2)}) differs by basis ${quality.spotReference.basisVsAnalysisFeed >= 0 ? "+" : ""}$${quality.spotReference.basisVsAnalysisFeed.toFixed(2)}.`,
+    );
+  }
+  if (!hasRealYield) {
+    dataIntegrityWarnings.push("10Y TIPS real yield is unavailable (FRED_API_KEY not set); macro uses nominal 10Y + DXY only.");
+  }
+
+  const consistencyReport: ConsistencyCheckReport = {
+    ictConsistencyWarnings,
+    dataIntegrityWarnings,
+    isReliableForLiveConfirmation: !quality?.quoteIsStale,
+  };
+
   const timestampEat = formatEatTimestamp(dataTimestamp);
 
   const formattedReport = [
@@ -522,6 +609,8 @@ export function computeDirectionalBias(params: {
     intradayRelation,
     biasLifecycle,
     decisionMatrix,
+    setupTracker,
+    consistencyReport,
     regime,
     confidence,
     htfBiasSummary: summarizeGroup(timeframes, ["1MO", "1W", "1D"]),

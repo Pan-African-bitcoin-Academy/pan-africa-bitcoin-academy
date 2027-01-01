@@ -10,12 +10,16 @@ import type {
 
 function evaluatePoolStatus(
   poolPrice: number,
-  poolTime: string,
+  evalStartTime: string,
   side: "BSL" | "SSL",
   candles: Candle[],
+  inclusiveStart = false,
 ): { status: LiquidityStatus; sweepCandle: Candle | null; reclaimed: boolean; closedBeyond: boolean } {
-  const poolMs = Date.parse(poolTime);
-  const after = candles.filter((c) => Date.parse(c.time) > poolMs);
+  const poolMs = Date.parse(evalStartTime);
+  const after = candles.filter((c) => {
+    const t = Date.parse(c.time);
+    return inclusiveStart ? t >= poolMs : t > poolMs;
+  });
 
   let status: LiquidityStatus = "UNTOUCHED";
   let sweepCandle: Candle | null = null;
@@ -121,8 +125,10 @@ export function detectLiquidityPools(params: {
     time: string,
     timeframe: Timeframe,
     evalCandles: Candle[],
+    evalStartTime = time,
+    inclusiveStart = false,
   ) => {
-    const evalResult = evaluatePoolStatus(price, time, side, evalCandles);
+    const evalResult = evaluatePoolStatus(price, evalStartTime, side, evalCandles, inclusiveStart);
     const distanceFromPrice = side === "BSL" ? price - currentPrice : currentPrice - price;
     const distancePercent = currentPrice > 0 ? (distanceFromPrice / currentPrice) * 100 : 0;
 
@@ -187,28 +193,38 @@ export function detectLiquidityPools(params: {
     }
   };
 
-  // Previous Day High / Low
+  // Previous Day High / Low (evaluate strictly after previous day ends)
   const closedDaily = dailyCandles.filter((c) => c.complete);
   if (closedDaily.length >= 1) {
     const pd = closedDaily[closedDaily.length - 1];
-    addPool("BSL", "PDH", "Previous Day High (PDH)", pd.high, pd.time, "1D", intradayCandles);
-    addPool("SSL", "PDL", "Previous Day Low (PDL)", pd.low, pd.time, "1D", intradayCandles);
+    const nextDayStart = new Date(Date.parse(pd.time) + 86_400_000).toISOString();
+    const curDay = dailyCandles[dailyCandles.length - 1];
+    const evalStart = !curDay.complete ? curDay.time : nextDayStart;
+    addPool("BSL", "PDH", "Previous Day High (PDH)", pd.high, pd.time, "1D", intradayCandles, evalStart, true);
+    addPool("SSL", "PDL", "Previous Day Low (PDL)", pd.low, pd.time, "1D", intradayCandles, evalStart, true);
   }
 
-  // Previous Week High / Low
+  // Previous Week High / Low (evaluate strictly against candles after that week ended)
   const closedWeekly = weeklyCandles.filter((c) => c.complete);
   if (closedWeekly.length >= 1) {
     const pw = closedWeekly[closedWeekly.length - 1];
-    addPool("BSL", "PWH", "Previous Week High (PWH)", pw.high, pw.time, "1W", dailyCandles);
-    addPool("SSL", "PWL", "Previous Week Low (PWL)", pw.low, pw.time, "1W", dailyCandles);
+    const nextWeekStart = new Date(Date.parse(pw.time) + 7 * 86_400_000).toISOString();
+    const curWeek = weeklyCandles[weeklyCandles.length - 1];
+    const evalStart = !curWeek.complete ? curWeek.time : nextWeekStart;
+    addPool("BSL", "PWH", "Previous Week High (PWH)", pw.high, pw.time, "1W", dailyCandles, evalStart, true);
+    addPool("SSL", "PWL", "Previous Week Low (PWL)", pw.low, pw.time, "1W", dailyCandles, evalStart, true);
   }
 
-  // Previous Month High / Low
+  // Previous Month High / Low (evaluate strictly against candles after that month ended)
   const closedMonthly = monthlyCandles.filter((c) => c.complete);
   if (closedMonthly.length >= 1) {
     const pm = closedMonthly[closedMonthly.length - 1];
-    addPool("BSL", "PMH", "Previous Month High (PMH)", pm.high, pm.time, "1MO", dailyCandles);
-    addPool("SSL", "PML", "Previous Month Low (PML)", pm.low, pm.time, "1MO", dailyCandles);
+    const pmDate = new Date(pm.time);
+    const nextMonthStart = new Date(Date.UTC(pmDate.getUTCFullYear(), pmDate.getUTCMonth() + 1, 1)).toISOString();
+    const curMonth = monthlyCandles[monthlyCandles.length - 1];
+    const evalStart = !curMonth.complete ? curMonth.time : nextMonthStart;
+    addPool("BSL", "PMH", "Previous Month High (PMH)", pm.high, pm.time, "1MO", dailyCandles, evalStart, true);
+    addPool("SSL", "PML", "Previous Month Low (PML)", pm.low, pm.time, "1MO", dailyCandles, evalStart, true);
   }
 
   // Major swing highs/lows & Equal highs/lows across 1D, 4H, 1H

@@ -119,6 +119,8 @@ export function detectMarketStructure(
   events: StructureEvent[];
   displacements: DisplacementEvent[];
   direction: BiasDirection;
+  swingDirection: BiasDirection;
+  deliveryState: "EXPANSION" | "RETRACEMENT" | "MSS_SHIFT" | "CONSOLIDATING";
   structureLabel: string;
 } {
   const closed = candles.filter((c) => c.complete);
@@ -127,6 +129,8 @@ export function detectMarketStructure(
       events: [],
       displacements: [],
       direction: "NEUTRAL",
+      swingDirection: "NEUTRAL",
+      deliveryState: "CONSOLIDATING",
       structureLabel: "Insufficient swing history",
     };
   }
@@ -298,25 +302,46 @@ export function detectMarketStructure(
     }
   }
 
-  // Build readable HH/HL/LH/LL label
+  // Build readable HH/HL/LH/LL swing label and reconcile with latest BOS/MSS delivery
   const lastTwoHighs = activeHighs.slice(-2);
   const lastTwoLows = activeLows.slice(-2);
-  let structureLabel = "Consolidating / Ranging";
+  let swingDirection: BiasDirection = "NEUTRAL";
+  let swingBase = "Consolidating / Ranging";
   if (lastTwoHighs.length === 2 && lastTwoLows.length === 2) {
     const hh = lastTwoHighs[1].price > lastTwoHighs[0].price;
     const hl = lastTwoLows[1].price > lastTwoLows[0].price;
     const lh = lastTwoHighs[1].price < lastTwoHighs[0].price;
     const ll = lastTwoLows[1].price < lastTwoLows[0].price;
-    if (hh && hl) structureLabel = "Bullish (HH + HL)";
-    else if (lh && ll) structureLabel = "Bearish (LH + LL)";
-    else if (hh && ll) structureLabel = "Expanding / Volatile";
-    else if (lh && hl) structureLabel = "Contracting / Triangle";
+    if (hh && hl) {
+      swingDirection = "BULLISH";
+      swingBase = "Bullish Swing (HH + HL)";
+    } else if (lh && ll) {
+      swingDirection = "BEARISH";
+      swingBase = "Bearish Swing (LH + LL)";
+    } else if (hh && ll) {
+      swingBase = "Expanding / Volatile";
+    } else if (lh && hl) {
+      swingBase = "Contracting / Range";
+    }
+  }
+
+  const latestEvent = events[events.length - 1];
+  let deliveryState: "EXPANSION" | "RETRACEMENT" | "MSS_SHIFT" | "CONSOLIDATING" = "CONSOLIDATING";
+  let structureLabel = swingBase;
+
+  if (swingDirection !== "NEUTRAL" && trend !== "NEUTRAL" && swingDirection !== trend) {
+    deliveryState = latestEvent?.kind === "MSS" ? "MSS_SHIFT" : "RETRACEMENT";
+    structureLabel = `${swingBase} · ${trend === "BULLISH" ? "Bullish" : "Bearish"} ${latestEvent?.kind ?? "Retracement"}`;
+  } else if (trend !== "NEUTRAL") {
+    deliveryState = "EXPANSION";
   }
 
   return {
     events: events.slice(-12),
     displacements: displacements.slice(-8),
     direction: trend,
+    swingDirection,
+    deliveryState,
     structureLabel,
   };
 }

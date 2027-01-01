@@ -331,12 +331,16 @@ export function JohnyohannesWorkbench() {
                 <div className="rounded-2xl border border-white/10 bg-[#111821]/90 p-5 lg:col-span-2">
                   <div className="flex flex-wrap items-center justify-between gap-3">
                     <div>
-                      <p className="text-xs uppercase tracking-widest text-slate-400">Current XAUUSD Mid</p>
+                      <p className="text-xs uppercase tracking-widest text-slate-400">
+                        Analysis Price ({quality.provider.includes("GC=F") ? "GC=F Futures" : "XAUUSD"})
+                      </p>
                       <p className="mt-1 text-4xl font-bold tabular-nums text-white">
-                        ${fmtPrice(quote.mid)}
+                        ${fmtPrice(bias.currentPrice)}
                       </p>
                       <p className="mt-1 text-xs text-slate-400 tabular-nums">
-                        Bid: ${fmtPrice(quote.bid)} · Ask: ${fmtPrice(quote.ask)} · Spread: {fmtPrice(quote.spread)}
+                        {quality.spotReference
+                          ? `Spot XAU/USD: $${fmtPrice(quote.mid)} · Basis: ${quality.spotReference.basisVsAnalysisFeed >= 0 ? "+" : ""}$${fmtPrice(quality.spotReference.basisVsAnalysisFeed)}`
+                          : `Bid: $${fmtPrice(quote.bid)} · Ask: $${fmtPrice(quote.ask)} · Spread: ${fmtPrice(quote.spread)}`}
                       </p>
                     </div>
                     <div className="text-right">
@@ -371,6 +375,45 @@ export function JohnyohannesWorkbench() {
                   {bias.regime && (
                     <div className="mt-2 rounded-lg border border-white/10 bg-[#0b111b] px-3 py-2 text-xs text-slate-300">
                       <strong className="text-white">Regime: {bias.regime.regime.replace(/_/g, " ")}</strong> · {bias.regime.summary}
+                    </div>
+                  )}
+                  {bias.setupTracker && (
+                    <div className="mt-2 rounded-lg border border-white/10 bg-[#0b111b] px-3 py-2 text-[11px]">
+                      <div className="flex items-center justify-between text-slate-300">
+                        <strong className="text-white">Setup Confirmation Tracker</strong>
+                        <span className="text-amber-200">{bias.setupTracker.completedCount}/{bias.setupTracker.totalChecks} conditions met</span>
+                      </div>
+                      <div className="mt-1.5 flex flex-wrap gap-1.5">
+                        {[
+                          ["Liquidity Swept", bias.setupTracker.liquiditySwept],
+                          ["Displacement", bias.setupTracker.displacementConfirmed],
+                          ["MSS", bias.setupTracker.mssConfirmed],
+                          ["FVG", bias.setupTracker.fvgFormed],
+                          ["Retraced", bias.setupTracker.retracementCompleted],
+                          ["Target", bias.setupTracker.targetLiquidityIdentified],
+                          ["Invalidation", bias.setupTracker.invalidationDefined],
+                        ].map(([label, ok]) => (
+                          <span
+                            key={String(label)}
+                            className={`rounded px-1.5 py-0.5 ${ok ? "bg-emerald-400/15 text-emerald-300" : "bg-white/5 text-slate-500"}`}
+                          >
+                            {ok ? "✓" : "○"} {label}
+                          </span>
+                        ))}
+                      </div>
+                    </div>
+                  )}
+                  {bias.consistencyReport && (bias.consistencyReport.ictConsistencyWarnings.length > 0 || bias.consistencyReport.dataIntegrityWarnings.length > 0) && (
+                    <div className="mt-2 rounded-lg border border-sky-400/20 bg-sky-950/20 px-3 py-2 text-[11px] text-sky-200 space-y-1">
+                      <strong className="block text-sky-100">
+                        Consistency & Data Integrity Check ({bias.consistencyReport.isReliableForLiveConfirmation ? "Live Confirmed" : "Stale / Pending"})
+                      </strong>
+                      {bias.consistencyReport.ictConsistencyWarnings.slice(0, 2).map((w, i) => (
+                        <p key={`ict-${i}`}>• {w}</p>
+                      ))}
+                      {bias.consistencyReport.dataIntegrityWarnings.slice(0, 2).map((w, i) => (
+                        <p key={`data-${i}`}>• {w}</p>
+                      ))}
                     </div>
                   )}
                 </div>
@@ -669,7 +712,12 @@ export function JohnyohannesWorkbench() {
                   </div>
                   <div className="mt-4 max-h-56 space-y-2 overflow-y-auto text-xs">
                     {analysis.liquidity.pools
-                      .filter((p) => ["PDH", "PDL", "PWH", "PWL", "PMH", "PML"].includes(p.category))
+                      .filter(
+                        (p) =>
+                          ["PDH", "PDL", "PWH", "PWL", "PMH", "PML", "EQUAL_HIGHS", "EQUAL_LOWS"].includes(p.category) ||
+                          (p.status === "UNTOUCHED" && (p.hierarchyTier === "EXTERNAL_HTF" || p.timeframe === "4H")),
+                      )
+                      .slice(0, 12)
                       .map((pool) => (
                         <div key={pool.id} className="flex items-center justify-between rounded-lg bg-[#0b111b] px-3 py-2">
                           <span className="text-slate-200">{pool.label}</span>

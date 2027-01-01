@@ -109,16 +109,18 @@ export function analyzeSessions(
 
   // EAT is always UTC+3 (+180 min)
   const nyToEatShiftMin = 180 - usOffsetMin; // 420 min (7h) in EDT, 480 min (8h) in EST
-  const londonStartMin = (2 * 60 + nyToEatShiftMin) % 1440; // 02:00 NY
-  const londonEndMin = (5 * 60 + nyToEatShiftMin) % 1440; // 05:00 NY (Kill Zone)
-  const nyStartMin = (7 * 60 + nyToEatShiftMin) % 1440; // 07:00 NY
-  const nyEndMin = (16 * 60 + nyToEatShiftMin) % 1440; // 16:00 NY
+  const londonStartMin = 2 * 60 + nyToEatShiftMin; // 02:00 NY -> 09:00 / 10:00 EAT
+  const londonEndMin = 5 * 60 + nyToEatShiftMin; // 05:00 NY -> 12:00 / 13:00 EAT
+  const nyStartMin = 7 * 60 + nyToEatShiftMin; // 07:00 NY -> 14:00 / 15:00 EAT
+  const nyEndMin = 16 * 60 + nyToEatShiftMin; // 16:00 NY -> 23:00 / 24:00 (1440) EAT
 
   const asianStartMin = 3 * 60; // 03:00 EAT
   const asianEndMin = londonStartMin; // up to London open
 
-  const fmtMin = (m: number) =>
-    `${String(Math.floor(m / 60)).padStart(2, "0")}:${String(m % 60).padStart(2, "0")} EAT`;
+  const fmtMin = (m: number) => {
+    const normalized = m >= 1440 ? m - 1440 : m;
+    return `${String(Math.floor(normalized / 60)).padStart(2, "0")}:${String(normalized % 60).padStart(2, "0")} EAT`;
+  };
 
   const { dateKey, minutesOfDay } = getEatHourMinute(now);
 
@@ -175,21 +177,20 @@ export function analyzeSessions(
   else if (minutesOfDay >= nyStartMin && minutesOfDay < nyEndMin) activeSession = "NEW_YORK";
 
   const nyKillStart = nyStartMin;
-  const nyKillEnd = (10 * 60 + nyToEatShiftMin) % 1440;
-  const nyAmEnd = (11 * 60 + nyToEatShiftMin) % 1440;
-  const overlapStart = (8 * 60 + nyToEatShiftMin) % 1440; // 08:00 NY (13:00 UTC)
-  const overlapEnd = (11 * 60 + nyToEatShiftMin) % 1440; // 11:00 NY (16:00 UTC)
-  const londonCloseStart = (10 * 60 + nyToEatShiftMin) % 1440;
-  const londonCloseEnd = (12 * 60 + nyToEatShiftMin) % 1440;
-  const nyPmStart = (13 * 60 + nyToEatShiftMin) % 1440;
-  const nyPmEnd = (16 * 60 + nyToEatShiftMin) % 1440;
+  const nyKillEnd = 10 * 60 + nyToEatShiftMin;
+  const nyAmEnd = 11 * 60 + nyToEatShiftMin;
+  const overlapStart = 8 * 60 + nyToEatShiftMin; // 08:00 NY (London/NY Overlap)
+  const londonCloseStart = 10 * 60 + nyToEatShiftMin;
+  const londonCloseEnd = 12 * 60 + nyToEatShiftMin;
+  const nyPmStart = 13 * 60 + nyToEatShiftMin;
+  const nyPmEnd = 16 * 60 + nyToEatShiftMin;
 
   let activeKillZone: SessionAnalysis["activeKillZone"] = "NONE";
   if (minutesOfDay >= londonStartMin && minutesOfDay < londonEndMin) {
     activeKillZone = "LONDON_KILL_ZONE";
-  } else if (minutesOfDay >= nyKillStart && minutesOfDay < nyKillEnd) {
+  } else if (minutesOfDay >= nyKillStart && minutesOfDay < overlapStart) {
     activeKillZone = "NY_KILL_ZONE";
-  } else if (minutesOfDay >= overlapStart && minutesOfDay < overlapEnd) {
+  } else if (minutesOfDay >= overlapStart && minutesOfDay < nyKillEnd) {
     activeKillZone = "LONDON_NY_OVERLAP";
   } else if (minutesOfDay >= nyKillEnd && minutesOfDay < nyAmEnd) {
     activeKillZone = "NY_AM";

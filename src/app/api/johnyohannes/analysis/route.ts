@@ -67,6 +67,8 @@ export async function GET(request: NextRequest) {
         candleCount: candles.length,
         latestCandleTime: candles[candles.length - 1]?.time ?? null,
         direction: structure.direction,
+        swingDirection: structure.swingDirection,
+        deliveryState: structure.deliveryState,
         structureLabel: structure.structureLabel,
         swings: swings.slice(-10),
         structureEvents: structure.events,
@@ -145,6 +147,7 @@ export async function GET(request: NextRequest) {
       sessions,
       macro,
       regime,
+      quality: bundle.quality,
     });
 
     // SMT Divergence checks: Gold vs DXY (inverse) & Gold vs Silver (positive correlation)

@@ -95,15 +95,32 @@ export async function fetchYahooChart(
       continue;
     }
 
+    const candleMs = ts * 1000;
+    const nowDate = new Date();
+    const candleDate = new Date(candleMs);
+    let isComplete = i < timestamps.length - 1;
+    if (!isComplete) {
+      if (interval === "1mo") {
+        isComplete =
+          candleDate.getUTCFullYear() < nowDate.getUTCFullYear() ||
+          (candleDate.getUTCFullYear() === nowDate.getUTCFullYear() &&
+            candleDate.getUTCMonth() < nowDate.getUTCMonth());
+      } else if (interval === "1wk") {
+        isComplete = Date.now() >= candleMs + 7 * 86_400_000;
+      } else if (interval === "1d") {
+        isComplete = Date.now() >= candleMs + 86_400_000;
+      }
+    }
+
     const v = typeof volumes[i] === "number" && Number.isFinite(volumes[i]) ? Math.max(0, Math.round(volumes[i]!)) : 0;
     candles.push({
-      time: new Date(ts * 1000).toISOString(),
+      time: candleDate.toISOString(),
       open: Number(o.toFixed(2)),
       high: Number(Math.max(h, o, c).toFixed(2)),
       low: Number(Math.min(l, o, c).toFixed(2)),
       close: Number(c.toFixed(2)),
       volume: v,
-      complete: i < timestamps.length - 1,
+      complete: isComplete,
     });
   }
 
