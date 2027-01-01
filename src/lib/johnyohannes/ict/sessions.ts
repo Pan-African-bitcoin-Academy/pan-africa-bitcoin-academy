@@ -220,8 +220,31 @@ export function analyzeSessions(
     amdEvidence = "Asian range formed; London raided Asian Low (requires bullish MSS to confirm manipulation).";
   }
 
+  // Detect Weekend / Major Holiday (Jan 1 New Year's Day, Dec 25 Christmas)
+  const utcDay = now.getUTCDay();
+  const utcMonth = now.getUTCMonth() + 1;
+  const utcDate = now.getUTCDate();
+  const isWeekend = utcDay === 0 || utcDay === 6;
+  const isMajorHoliday = (utcMonth === 1 && utcDate === 1) || (utcMonth === 12 && utcDate === 25);
+  const marketClosedOrHoliday = isWeekend || isMajorHoliday;
+  const marketStatusLabel = isMajorHoliday
+    ? "MARKET HOLIDAY (Major Exchanges Closed)"
+    : isWeekend
+      ? "WEEKEND CLOSED"
+      : "MARKET OPEN";
+
   let powerOfThreePhase: SessionAnalysis["powerOfThreePhase"] = "UNCLEAR";
-  if (activeSession === "ASIAN") {
+  const activeSessionHasCandles =
+    (activeSession === "ASIAN" && asian.high != null) ||
+    (activeSession === "LONDON" && london.high != null) ||
+    (activeSession === "NEW_YORK" && newYork.high != null);
+
+  if (marketClosedOrHoliday || !activeSessionHasCandles) {
+    powerOfThreePhase = "UNCLEAR";
+    amdEvidence = marketClosedOrHoliday
+      ? `${marketStatusLabel} — session clock is not active trading delivery.`
+      : "No session price candles recorded for the current session window yet.";
+  } else if (activeSession === "ASIAN") {
     powerOfThreePhase = "ACCUMULATION";
     amdEvidence = "Asian session range building liquidity above/below.";
   } else if (activeSession === "LONDON") {
@@ -231,7 +254,7 @@ export function analyzeSessions(
   }
 
   const narrative: string[] = [
-    `Active session: ${activeSession} (Kill Zone: ${activeKillZone}).`,
+    `${marketStatusLabel} · Session window: ${activeSession} (Kill Zone: ${activeKillZone}).`,
     `DST status: UK ${ukDstActive ? "BST (UTC+1)" : "GMT (UTC+0)"}, US ${usDstActive ? "EDT (UTC-4)" : "EST (UTC-5)"}.`,
   ];
   if (judasSwingDetected) narrative.push(judasSwingDetected);
@@ -241,6 +264,8 @@ export function analyzeSessions(
     currentEatTime: formatEatTimestamp(now),
     ukDstActive,
     usDstActive,
+    marketClosedOrHoliday,
+    marketStatusLabel,
     activeSession,
     activeKillZone,
     asian,

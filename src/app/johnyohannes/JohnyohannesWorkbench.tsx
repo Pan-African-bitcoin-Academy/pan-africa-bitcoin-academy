@@ -379,15 +379,15 @@ export function JohnyohannesWorkbench() {
                   )}
                   {bias.setupTracker && (
                     <div className="mt-2 rounded-lg border border-white/10 bg-[#0b111b] px-3 py-2 text-[11px]">
-                      <div className="flex items-center justify-between text-slate-300">
-                        <strong className="text-white">Setup Confirmation Tracker</strong>
-                        <span className="text-amber-200">{bias.setupTracker.completedCount}/{bias.setupTracker.totalChecks} conditions met</span>
+                      <div className="flex flex-wrap items-center justify-between gap-2 text-slate-300">
+                        <strong className="text-white">Setup Tracker (Prep vs Live Execution)</strong>
+                        <span className="text-amber-200">
+                          Prep {bias.setupTracker.preparationCount}/{bias.setupTracker.preparationTotal} · Exec {bias.setupTracker.executionCount}/{bias.setupTracker.executionTotal}
+                        </span>
                       </div>
                       <div className="mt-1.5 flex flex-wrap gap-1.5">
                         {[
-                          ["Liquidity Swept", bias.setupTracker.liquiditySwept],
-                          ["Displacement", bias.setupTracker.displacementConfirmed],
-                          ["MSS", bias.setupTracker.mssConfirmed],
+                          ["Sweep", bias.setupTracker.liquiditySwept],
                           ["FVG", bias.setupTracker.fvgFormed],
                           ["Retraced", bias.setupTracker.retracementCompleted],
                           ["Target", bias.setupTracker.targetLiquidityIdentified],
@@ -395,9 +395,21 @@ export function JohnyohannesWorkbench() {
                         ].map(([label, ok]) => (
                           <span
                             key={String(label)}
-                            className={`rounded px-1.5 py-0.5 ${ok ? "bg-emerald-400/15 text-emerald-300" : "bg-white/5 text-slate-500"}`}
+                            className={`rounded px-1.5 py-0.5 ${ok ? "bg-sky-400/15 text-sky-300" : "bg-white/5 text-slate-500"}`}
                           >
                             {ok ? "✓" : "○"} {label}
+                          </span>
+                        ))}
+                        {[
+                          ["LTF Disp", bias.setupTracker.displacementConfirmed],
+                          ["LTF MSS", bias.setupTracker.mssConfirmed],
+                          ["Live Feed", bias.setupTracker.liveFeedActive],
+                        ].map(([label, ok]) => (
+                          <span
+                            key={String(label)}
+                            className={`rounded px-1.5 py-0.5 font-semibold ${ok ? "bg-emerald-400/15 text-emerald-300" : "bg-amber-400/10 text-amber-300"}`}
+                          >
+                            {ok ? "✓" : "⏳"} {label}
                           </span>
                         ))}
                       </div>

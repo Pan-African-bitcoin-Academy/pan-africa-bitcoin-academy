@@ -260,6 +260,8 @@ export interface SessionAnalysis {
   currentEatTime: string;
   ukDstActive: boolean;
   usDstActive: boolean;
+  marketClosedOrHoliday?: boolean;
+  marketStatusLabel?: string;
   activeSession: "ASIAN" | "LONDON" | "NEW_YORK" | "OFF_HOURS";
   activeKillZone: "LONDON_KILL_ZONE" | "NY_KILL_ZONE" | "NY_AM" | "LONDON_NY_OVERLAP" | "NY_PM" | "LONDON_CLOSE" | "NONE";
   asian: SessionRange;
@@ -379,13 +381,20 @@ export interface DecisionMatrix {
 }
 
 export interface SetupConfirmationTracker {
+  // Setup Preparation (context / levels mapped)
   liquiditySwept: boolean;
-  displacementConfirmed: boolean;
-  mssConfirmed: boolean;
   fvgFormed: boolean;
   retracementCompleted: boolean;
   targetLiquidityIdentified: boolean;
   invalidationDefined: boolean;
+  preparationCount: number;
+  preparationTotal: number;
+  // Live Execution Confirmation (must occur in real time on LTF)
+  displacementConfirmed: boolean;
+  mssConfirmed: boolean;
+  liveFeedActive: boolean;
+  executionCount: number;
+  executionTotal: number;
   completedCount: number;
   totalChecks: number;
 }

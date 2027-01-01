@@ -79,6 +79,7 @@ export function computeDirectionalBias(params: {
   const fourHour = byTf("4H");
   const oneHour = byTf("1H");
   const fifteenMin = byTf("15M");
+  const fiveMin = byTf("5M");
 
   let bullWeight = 0;
   let bearWeight = 0;
@@ -329,7 +330,7 @@ export function computeDirectionalBias(params: {
     targetLabel: nearestBsl?.label ?? "No untouched BSL target in window",
     invalidationLevel: bullishInvalidation,
     invalidationCondition: bullishInvalidation
-      ? `Daily/4H body close below ${bullishInvalidation.toFixed(2)}.`
+      ? `Confirmed Daily/4H body close below ${bullishInvalidation.toFixed(2)} (intraday wick sweep alone does not invalidate).`
       : "Break below primary discount swing low.",
   };
 
@@ -359,7 +360,7 @@ export function computeDirectionalBias(params: {
     targetLabel: nearestSsl?.label ?? "No untouched SSL target in window",
     invalidationLevel: bearishInvalidation,
     invalidationCondition: bearishInvalidation
-      ? `Daily/4H body close above ${bearishInvalidation.toFixed(2)}.`
+      ? `Confirmed Daily/4H body close above ${bearishInvalidation.toFixed(2)} (intraday wick sweep alone does not invalidate).`
       : "Break above primary premium swing high.",
   };
 
@@ -464,21 +465,13 @@ export function computeDirectionalBias(params: {
           : "NONE",
   };
 
-  // Setup Confirmation Tracker (7-point ICT checklist)
+  // Setup Confirmation Tracker: separate Preparation (context) vs Live Execution Confirmation
   const liquiditySwept =
     primaryBias === "BULLISH"
       ? latestSweep?.side === "SSL"
       : primaryBias === "BEARISH"
         ? latestSweep?.side === "BSL"
         : Boolean(latestSweep);
-  const displacementConfirmed = Boolean(
-    daily?.displacements.some((d) => d.direction === primaryBias) ||
-      fourHour?.displacements.some((d) => d.direction === primaryBias),
-  );
-  const mssConfirmed = Boolean(
-    fifteenMin?.structureEvents.some((e) => e.kind === "MSS" && e.direction === primaryBias) ||
-      oneHour?.structureEvents.some((e) => e.kind === "MSS" && e.direction === primaryBias),
-  );
   const fvgFormed = Boolean(
     (primaryBias === "BULLISH" && keyBullishFvg) || (primaryBias === "BEARISH" && keyBearishFvg),
   );
@@ -488,25 +481,50 @@ export function computeDirectionalBias(params: {
   const targetLiquidityIdentified = Boolean(dolTargetPool);
   const invalidationDefined = Boolean(invalidationLevel);
 
-  const checks = [
+  // Live Execution Confirmation requires LTF (15M/5M) displacement & MSS in bias direction + live open market
+  const liveFeedActive = !quality?.quoteIsStale && !sessions.marketClosedOrHoliday;
+  const ltfDeliveringInBias =
+    primaryBias !== "NEUTRAL" &&
+    (fifteenMin?.direction === primaryBias || fiveMin?.direction === primaryBias);
+  const displacementConfirmed = Boolean(
+    liveFeedActive &&
+      ltfDeliveringInBias &&
+      (fifteenMin?.displacements.some((d) => d.direction === primaryBias) ||
+        fiveMin?.displacements.some((d) => d.direction === primaryBias)),
+  );
+  const mssConfirmed = Boolean(
+    liveFeedActive &&
+      ltfDeliveringInBias &&
+      (fifteenMin?.structureEvents.some((e) => e.kind === "MSS" && e.direction === primaryBias) ||
+        fiveMin?.structureEvents.some((e) => e.kind === "MSS" && e.direction === primaryBias)),
+  );
+
+  const prepChecks = [
     liquiditySwept,
-    displacementConfirmed,
-    mssConfirmed,
     fvgFormed,
     retracementCompleted,
     targetLiquidityIdentified,
     invalidationDefined,
   ];
+  const execChecks = [displacementConfirmed, mssConfirmed, liveFeedActive];
+  const preparationCount = prepChecks.filter(Boolean).length;
+  const executionCount = execChecks.filter(Boolean).length;
+
   const setupTracker: SetupConfirmationTracker = {
     liquiditySwept,
-    displacementConfirmed,
-    mssConfirmed,
     fvgFormed,
     retracementCompleted,
     targetLiquidityIdentified,
     invalidationDefined,
-    completedCount: checks.filter(Boolean).length,
-    totalChecks: checks.length,
+    preparationCount,
+    preparationTotal: prepChecks.length,
+    displacementConfirmed,
+    mssConfirmed,
+    liveFeedActive,
+    executionCount,
+    executionTotal: execChecks.length,
+    completedCount: preparationCount + executionCount,
+    totalChecks: prepChecks.length + execChecks.length,
   };
 
   // ICT Narrative Consistency & Data Integrity Checker
@@ -520,8 +538,15 @@ export function computeDirectionalBias(params: {
       );
     }
   }
-  if (quality?.quoteIsStale) {
-    dataIntegrityWarnings.push("Analysis candle/quote feed is stale or market is closed — treat live confirmation as pending.");
+  if (primaryBias !== "NEUTRAL" && (fifteenMin?.direction !== primaryBias || fiveMin?.direction !== primaryBias)) {
+    ictConsistencyWarnings.push(
+      `LTF retracement active (15M: ${fifteenMin?.direction ?? "N/A"}, 5M: ${fiveMin?.direction ?? "N/A"}) inside ${primaryBias} HTF bias — await LTF ${primaryBias} MSS/displacement.`,
+    );
+  }
+  if (sessions.marketClosedOrHoliday) {
+    dataIntegrityWarnings.push(`${sessions.marketStatusLabel ?? "Market closed"} — session clock is not active trading delivery.`);
+  } else if (quality?.quoteIsStale) {
+    dataIntegrityWarnings.push("Analysis candle/quote feed is stale — treat live execution confirmation as pending.");
   }
   if (quality?.spotReference) {
     dataIntegrityWarnings.push(
@@ -535,7 +560,7 @@ export function computeDirectionalBias(params: {
   const consistencyReport: ConsistencyCheckReport = {
     ictConsistencyWarnings,
     dataIntegrityWarnings,
-    isReliableForLiveConfirmation: !quality?.quoteIsStale,
+    isReliableForLiveConfirmation: liveFeedActive,
   };
 
   const timestampEat = formatEatTimestamp(dataTimestamp);
