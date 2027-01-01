@@ -4049,258 +4049,6 @@ export default function DcaExperience() {
             <MetricPanel label={t.market.metric_24h_high} value={formatMarketCurrency(displayMarket?.high24h ?? null, marketCurrency)} valueClassName="text-emerald-600" />
             <MetricPanel label={t.market.metric_24h_low} value={formatMarketCurrency(displayMarket?.low24h ?? null, marketCurrency)} valueClassName="text-rose-600" />
           </div>
-          <Panel className="relative overflow-hidden border border-zinc-200/80 border-t-2 border-t-orange-500 bg-white p-5 text-zinc-900 shadow-sm transition-shadow duration-200 hover:shadow-lg sm:p-7">
-            <div className="pointer-events-none absolute -right-10 -top-20 h-56 w-56 rounded-full bg-orange-100/70 blur-3xl" aria-hidden="true" />
-            <div className="relative">
-              <div className="flex items-center gap-3">
-                <span className="flex h-10 w-10 shrink-0 items-center justify-center rounded-xl border border-orange-200 bg-orange-50 text-orange-600">
-                  <Coins className="h-5 w-5" aria-hidden="true" />
-                </span>
-                <h4 className="text-lg font-semibold tracking-tight text-zinc-900">{t.market.halving_title}</h4>
-              </div>
-              <div className="mt-5 grid gap-3 sm:grid-cols-2 xl:grid-cols-4">
-                {[
-                  {
-                    label: t.market.halving_previous,
-                    value: displayMarket?.networkStats?.previousHalvingDate
-                      ? formatDate(displayMarket.networkStats.previousHalvingDate)
-                      : '—',
-                  },
-                  {
-                    label: t.market.halving_subsidy,
-                    value: displayMarket?.networkStats
-                      ? `${displayMarket.networkStats.blockSubsidy} BTC`
-                      : '—',
-                  },
-                  {
-                    label: t.market.halving_next,
-                    value: displayMarket?.networkStats
-                      ? formatDate(displayMarket.networkStats.estimatedNextHalving)
-                      : '—',
-                  },
-                  {
-                    label: t.market.halving_blocks,
-                    value: displayMarket?.networkStats?.blocksUntilHalving.toLocaleString('en-US') ?? '—',
-                  },
-                ].map((item) => (
-                  <div key={item.label} className="min-w-0 rounded-xl border border-zinc-200 bg-zinc-50 p-3.5">
-                    <p className="text-xs font-medium text-zinc-500">{item.label}</p>
-                    <p className="mt-1.5 break-words text-base font-semibold tabular-nums text-zinc-900">{item.value}</p>
-                  </div>
-                ))}
-              </div>
-              {displayMarket?.networkStats && (
-                <div className="mt-6">
-                  <div className="mb-2.5 flex items-center justify-between gap-3 text-xs text-zinc-600">
-                    <span>{t.market.halving_cycle_progress}</span>
-                    <span className="font-semibold tabular-nums text-orange-600">
-                      {(((210_000 - displayMarket.networkStats.blocksUntilHalving) / 210_000) * 100).toFixed(1)}%
-                    </span>
-                  </div>
-                  <div
-                    className="h-2.5 overflow-hidden rounded-full bg-zinc-200 ring-1 ring-inset ring-zinc-200"
-                    role="progressbar"
-                    aria-label={t.market.halving_cycle_progress}
-                    aria-valuemin={0}
-                    aria-valuemax={100}
-                    aria-valuenow={Number((((210_000 - displayMarket.networkStats.blocksUntilHalving) / 210_000) * 100).toFixed(1))}
-                  >
-                    <div
-                      className="h-full rounded-full bg-gradient-to-r from-orange-600 via-orange-500 to-amber-400 transition-[width]"
-                      style={{
-                        width: `${((210_000 - displayMarket.networkStats.blocksUntilHalving) / 210_000) * 100}%`,
-                      }}
-                    />
-                  </div>
-                </div>
-              )}
-            </div>
-          </Panel>
-          <Panel>
-            <div className="mb-3">
-              <h3 className="font-semibold text-zinc-900">{t.market.performance_title}</h3>
-              <p className="mt-1 text-xs text-zinc-500">{t.market.performance_note}</p>
-            </div>
-            {historicalPriceLoading && historicalPriceCoverage !== 'all' && (
-              <p className="mb-3 text-xs text-zinc-500">{t.market.historical_loading}</p>
-            )}
-            {historicalPriceError && (
-              <button
-                type="button"
-                onClick={() => void loadHistoricalPrices(true)}
-                className="mb-3 text-xs font-semibold text-[#f97602] hover:underline"
-              >
-                {t.market.historical_retry}
-              </button>
-            )}
-            <div className="grid gap-3 sm:grid-cols-2 lg:grid-cols-3">
-              {[
-                [t.market.performance_7d, marketPerformance.change7d],
-                [t.market.performance_30d, marketPerformance.change30d],
-                [t.market.performance_90d, marketPerformance.change90d],
-                [t.market.performance_ytd, marketPerformance.changeYtd],
-                [t.market.performance_1y, marketPerformance.change1y],
-                [t.market.performance_4y, marketPerformance.change4y],
-              ].map(([label, change]) => {
-                const value = typeof change === 'number' ? change : null;
-                return (
-                  <MetricPanel
-                    key={label}
-                    label={label as string}
-                    value={formatPercent(value)}
-                    valueClassName={value == null || value === 0 ? undefined : value > 0 ? 'text-emerald-600' : 'text-rose-600'}
-                  />
-                );
-              })}
-              <MetricPanel
-                label={t.market.performance_ath}
-                value={formatMarketCurrency(displayMarket?.allTimeHigh ?? null, marketCurrency, 0)}
-                detail={displayMarket?.allTimeHighDate ? formatDate(displayMarket.allTimeHighDate) : undefined}
-              />
-              <MetricPanel
-                label={t.market.performance_atl}
-                value={formatMarketCurrency(displayMarket?.allTimeLow ?? null, marketCurrency, 2)}
-                detail={displayMarket?.allTimeLowDate ? formatDate(displayMarket.allTimeLowDate) : undefined}
-              />
-              <MetricPanel
-                label={t.market.performance_from_ath}
-                value={displayMarket?.allTimeHigh && displayMarket.currentPrice > 0
-                  ? formatPercent(((displayMarket.currentPrice / displayMarket.allTimeHigh) - 1) * 100)
-                  : '—'}
-                valueClassName="text-rose-600"
-              />
-              <MetricPanel
-                label={t.market.performance_volatility}
-                value={marketPerformance.annualizedVolatility == null
-                  ? '—'
-                  : `${marketPerformance.annualizedVolatility.toFixed(2)}%`}
-              />
-            </div>
-          </Panel>
-
-          {marketInsightsError && (
-            <MarketError
-              message={marketInsightsError}
-              onRetry={() => void loadMarketInsights()}
-              retryLabel={t.market.insights_retry}
-            />
-          )}
-          {marketInsights && !marketInsightsLoading && !marketInsightsError && !hasMarketInsightValues && (
-            <MarketError
-              message={t.market.insights_unavailable}
-              onRetry={() => void loadMarketInsights()}
-              retryLabel={t.market.insights_retry}
-            />
-          )}
-          {marketInsightsLoading && !marketInsights && (
-            <Panel><p className="text-sm text-zinc-500">{t.market.insights_loading}</p></Panel>
-          )}
-
-          <Panel>
-            <div className="mb-3">
-              <h3 className="font-semibold text-zinc-900">{t.market.network_title}</h3>
-            </div>
-            <div className="grid gap-3 sm:grid-cols-2 lg:grid-cols-3">
-              <MetricPanel label={t.market.network_hashrate} value={formatHashrate(marketInsights?.network.hashrate ?? null)} />
-              <MetricPanel
-                label={t.market.network_difficulty}
-                value={marketInsights?.network.difficulty == null
-                  ? '—'
-                  : new Intl.NumberFormat('en-US', { notation: 'compact', maximumFractionDigits: 2 }).format(marketInsights.network.difficulty)}
-              />
-              <MetricPanel label={t.market.network_height} value={formatMarketNumber(marketInsights?.network.blockHeight ?? null, 0)} />
-              <MetricPanel
-                label={t.market.network_block_time}
-                value={marketInsights?.network.averageBlockTimeMinutes == null
-                  ? '—'
-                  : `${marketInsights.network.averageBlockTimeMinutes.toFixed(2)} min`}
-              />
-              <MetricPanel label={t.market.network_transactions_day} value={formatMarketNumber(marketInsights?.network.transactionsPerDay ?? null, 0)} />
-              <MetricPanel label={t.market.network_active_addresses} value={formatMarketNumber(marketInsights?.network.activeAddresses ?? null, 0)} />
-            </div>
-          </Panel>
-
-          <Panel>
-            <div className="mb-3">
-              <h3 className="font-semibold text-zinc-900">{t.market.supply_title}</h3>
-              <p className="mt-1 text-xs text-zinc-500">{t.market.supply_note}</p>
-            </div>
-            <div className="grid gap-3 sm:grid-cols-2 lg:grid-cols-3">
-              <MetricPanel label={t.market.supply_issued} value={marketInsights?.supply.issuedBtc == null ? '—' : formatBtc(marketInsights.supply.issuedBtc)} />
-              <MetricPanel label={t.market.supply_remaining} value={marketInsights?.supply.remainingBtc == null ? '—' : formatBtc(marketInsights.supply.remainingBtc)} />
-              <MetricPanel label={t.market.supply_annual_issuance} value={marketInsights?.supply.annualIssuanceBtc == null ? '—' : formatBtc(marketInsights.supply.annualIssuanceBtc)} />
-              <MetricPanel label={t.market.supply_inflation} value={formatPercent(marketInsights?.supply.annualInflationRate ?? null)} />
-              <MetricPanel label={t.market.supply_stock_to_flow} value={marketInsights?.supply.stockToFlow == null ? '—' : marketInsights.supply.stockToFlow.toFixed(2)} />
-            </div>
-          </Panel>
-
-          <Panel>
-            <div className="mb-3">
-              <h3 className="font-semibold text-zinc-900">{t.market.mining_title}</h3>
-            </div>
-            <div className="grid gap-3 sm:grid-cols-2 lg:grid-cols-3">
-              <MetricPanel label={t.market.mining_subsidy} value={marketInsights?.mining.blockSubsidy == null ? '—' : formatBtc(marketInsights.mining.blockSubsidy)} />
-              <MetricPanel label={t.market.mining_revenue} value={formatMarketCurrency(marketInsights?.mining.minerRevenueUsd ?? null, 'usd', 0)} />
-              <MetricPanel label={t.market.mining_next_adjustment} value={formatMetricDate(marketInsights?.mining.estimatedNextDifficultyDate ?? null)} />
-              <MetricPanel label={t.market.mining_change} value={formatPercent(marketInsights?.mining.estimatedDifficultyChangePercent ?? null)} />
-              <MetricPanel
-                label={t.market.mining_fees}
-                value={marketInsights?.mining.averageFeesBtcPerDay == null ? '—' : formatBtc(marketInsights.mining.averageFeesBtcPerDay)}
-              />
-              <MetricPanel
-                label={t.market.mining_block_size}
-                value={marketInsights?.mining.latestBlockSizeBytes == null
-                  ? '—'
-                  : `${formatMarketNumber(marketInsights.mining.latestBlockSizeBytes, 0)} bytes`}
-              />
-              <MetricPanel
-                label={t.market.mining_block_weight}
-                value={marketInsights?.mining.latestBlockWeight == null
-                  ? '—'
-                  : `${formatMarketNumber(marketInsights.mining.latestBlockWeight, 0)} WU`}
-              />
-              <MetricPanel
-                label={t.market.mining_block_transactions}
-                value={formatMarketNumber(marketInsights?.mining.latestBlockTransactionCount ?? null, 0)}
-              />
-            </div>
-          </Panel>
-
-          <Panel>
-            <div className="mb-3">
-              <h3 className="font-semibold text-zinc-900">{t.market.mempool_title}</h3>
-            </div>
-            <div className="grid gap-3 sm:grid-cols-2 lg:grid-cols-3">
-              <MetricPanel label={t.market.mempool_transactions} value={formatMarketNumber(marketInsights?.mempool.transactionCount ?? null, 0)} />
-              <MetricPanel
-                label={t.market.mempool_size}
-                value={marketInsights?.mempool.virtualSizeBytes == null
-                  ? '—'
-                  : `${new Intl.NumberFormat('en-US', { notation: 'compact', maximumFractionDigits: 2 }).format(marketInsights.mempool.virtualSizeBytes)} vB`}
-              />
-              <MetricPanel label={t.market.fee_next_block} value={marketInsights?.mempool.fastestFeeSatVb == null ? '—' : `${marketInsights.mempool.fastestFeeSatVb} sat/vB`} />
-              <MetricPanel label={t.market.fee_three_blocks} value={marketInsights?.mempool.threeBlockFeeSatVb == null ? '—' : `${marketInsights.mempool.threeBlockFeeSatVb} sat/vB`} />
-              <MetricPanel label={t.market.fee_six_blocks} value={marketInsights?.mempool.sixBlockFeeSatVb == null ? '—' : `${marketInsights.mempool.sixBlockFeeSatVb} sat/vB`} />
-              <MetricPanel label={t.market.fee_minimum} value={marketInsights?.mempool.minimumFeeSatVb == null ? '—' : `${marketInsights.mempool.minimumFeeSatVb} sat/vB`} />
-            </div>
-          </Panel>
-
-          <Panel>
-            <div className="mb-3">
-              <h3 className="font-semibold text-zinc-900">{t.market.onchain_title}</h3>
-            </div>
-            <div className="grid gap-3 sm:grid-cols-2 lg:grid-cols-3">
-              <MetricPanel label={t.market.onchain_volume} value={marketInsights?.onChain.transactionVolumeBtc == null ? '—' : formatBtc(marketInsights.onChain.transactionVolumeBtc)} />
-              <MetricPanel label={t.market.onchain_average_value} value={marketInsights?.onChain.averageTransactionValueBtc == null ? '—' : formatBtc(marketInsights.onChain.averageTransactionValueBtc)} />
-              <MetricPanel label={t.market.mining_fees} value={marketInsights?.onChain.averageFeesBtcPerDay == null ? '—' : formatBtc(marketInsights.onChain.averageFeesBtcPerDay)} />
-            </div>
-            <p className="mt-3 text-xs text-zinc-500">{t.market.onchain_note}</p>
-          </Panel>
-          <p className="text-xs text-zinc-500">
-            {t.market.insights_note}
-            {marketInsights?.updatedAt ? ` ${t.market.updated_at}: ${formatMarketTimestamp(marketInsights.updatedAt)}.` : ''}
-          </p>
-
           <Panel>
             <div className="mb-3">
               <h3 className="font-semibold text-zinc-900">{t.market.chart_title}</h3>
@@ -4808,6 +4556,258 @@ export default function DcaExperience() {
                 </div>
               </Panel>
             </div>
+          <Panel className="relative overflow-hidden border border-zinc-200/80 border-t-2 border-t-orange-500 bg-white p-5 text-zinc-900 shadow-sm transition-shadow duration-200 hover:shadow-lg sm:p-7">
+            <div className="pointer-events-none absolute -right-10 -top-20 h-56 w-56 rounded-full bg-orange-100/70 blur-3xl" aria-hidden="true" />
+            <div className="relative">
+              <div className="flex items-center gap-3">
+                <span className="flex h-10 w-10 shrink-0 items-center justify-center rounded-xl border border-orange-200 bg-orange-50 text-orange-600">
+                  <Coins className="h-5 w-5" aria-hidden="true" />
+                </span>
+                <h4 className="text-lg font-semibold tracking-tight text-zinc-900">{t.market.halving_title}</h4>
+              </div>
+              <div className="mt-5 grid gap-3 sm:grid-cols-2 xl:grid-cols-4">
+                {[
+                  {
+                    label: t.market.halving_previous,
+                    value: displayMarket?.networkStats?.previousHalvingDate
+                      ? formatDate(displayMarket.networkStats.previousHalvingDate)
+                      : '—',
+                  },
+                  {
+                    label: t.market.halving_subsidy,
+                    value: displayMarket?.networkStats
+                      ? `${displayMarket.networkStats.blockSubsidy} BTC`
+                      : '—',
+                  },
+                  {
+                    label: t.market.halving_next,
+                    value: displayMarket?.networkStats
+                      ? formatDate(displayMarket.networkStats.estimatedNextHalving)
+                      : '—',
+                  },
+                  {
+                    label: t.market.halving_blocks,
+                    value: displayMarket?.networkStats?.blocksUntilHalving.toLocaleString('en-US') ?? '—',
+                  },
+                ].map((item) => (
+                  <div key={item.label} className="min-w-0 rounded-xl border border-zinc-200 bg-zinc-50 p-3.5">
+                    <p className="text-xs font-medium text-zinc-500">{item.label}</p>
+                    <p className="mt-1.5 break-words text-base font-semibold tabular-nums text-zinc-900">{item.value}</p>
+                  </div>
+                ))}
+              </div>
+              {displayMarket?.networkStats && (
+                <div className="mt-6">
+                  <div className="mb-2.5 flex items-center justify-between gap-3 text-xs text-zinc-600">
+                    <span>{t.market.halving_cycle_progress}</span>
+                    <span className="font-semibold tabular-nums text-orange-600">
+                      {(((210_000 - displayMarket.networkStats.blocksUntilHalving) / 210_000) * 100).toFixed(1)}%
+                    </span>
+                  </div>
+                  <div
+                    className="h-2.5 overflow-hidden rounded-full bg-zinc-200 ring-1 ring-inset ring-zinc-200"
+                    role="progressbar"
+                    aria-label={t.market.halving_cycle_progress}
+                    aria-valuemin={0}
+                    aria-valuemax={100}
+                    aria-valuenow={Number((((210_000 - displayMarket.networkStats.blocksUntilHalving) / 210_000) * 100).toFixed(1))}
+                  >
+                    <div
+                      className="h-full rounded-full bg-gradient-to-r from-orange-600 via-orange-500 to-amber-400 transition-[width]"
+                      style={{
+                        width: `${((210_000 - displayMarket.networkStats.blocksUntilHalving) / 210_000) * 100}%`,
+                      }}
+                    />
+                  </div>
+                </div>
+              )}
+            </div>
+          </Panel>
+          <Panel>
+            <div className="mb-3">
+              <h3 className="font-semibold text-zinc-900">{t.market.performance_title}</h3>
+              <p className="mt-1 text-xs text-zinc-500">{t.market.performance_note}</p>
+            </div>
+            {historicalPriceLoading && historicalPriceCoverage !== 'all' && (
+              <p className="mb-3 text-xs text-zinc-500">{t.market.historical_loading}</p>
+            )}
+            {historicalPriceError && (
+              <button
+                type="button"
+                onClick={() => void loadHistoricalPrices(true)}
+                className="mb-3 text-xs font-semibold text-[#f97602] hover:underline"
+              >
+                {t.market.historical_retry}
+              </button>
+            )}
+            <div className="grid gap-3 sm:grid-cols-2 lg:grid-cols-3">
+              {[
+                [t.market.performance_7d, marketPerformance.change7d],
+                [t.market.performance_30d, marketPerformance.change30d],
+                [t.market.performance_90d, marketPerformance.change90d],
+                [t.market.performance_ytd, marketPerformance.changeYtd],
+                [t.market.performance_1y, marketPerformance.change1y],
+                [t.market.performance_4y, marketPerformance.change4y],
+              ].map(([label, change]) => {
+                const value = typeof change === 'number' ? change : null;
+                return (
+                  <MetricPanel
+                    key={label}
+                    label={label as string}
+                    value={formatPercent(value)}
+                    valueClassName={value == null || value === 0 ? undefined : value > 0 ? 'text-emerald-600' : 'text-rose-600'}
+                  />
+                );
+              })}
+              <MetricPanel
+                label={t.market.performance_ath}
+                value={formatMarketCurrency(displayMarket?.allTimeHigh ?? null, marketCurrency, 0)}
+                detail={displayMarket?.allTimeHighDate ? formatDate(displayMarket.allTimeHighDate) : undefined}
+              />
+              <MetricPanel
+                label={t.market.performance_atl}
+                value={formatMarketCurrency(displayMarket?.allTimeLow ?? null, marketCurrency, 2)}
+                detail={displayMarket?.allTimeLowDate ? formatDate(displayMarket.allTimeLowDate) : undefined}
+              />
+              <MetricPanel
+                label={t.market.performance_from_ath}
+                value={displayMarket?.allTimeHigh && displayMarket.currentPrice > 0
+                  ? formatPercent(((displayMarket.currentPrice / displayMarket.allTimeHigh) - 1) * 100)
+                  : '—'}
+                valueClassName="text-rose-600"
+              />
+              <MetricPanel
+                label={t.market.performance_volatility}
+                value={marketPerformance.annualizedVolatility == null
+                  ? '—'
+                  : `${marketPerformance.annualizedVolatility.toFixed(2)}%`}
+              />
+            </div>
+          </Panel>
+
+          {marketInsightsError && (
+            <MarketError
+              message={marketInsightsError}
+              onRetry={() => void loadMarketInsights()}
+              retryLabel={t.market.insights_retry}
+            />
+          )}
+          {marketInsights && !marketInsightsLoading && !marketInsightsError && !hasMarketInsightValues && (
+            <MarketError
+              message={t.market.insights_unavailable}
+              onRetry={() => void loadMarketInsights()}
+              retryLabel={t.market.insights_retry}
+            />
+          )}
+          {marketInsightsLoading && !marketInsights && (
+            <Panel><p className="text-sm text-zinc-500">{t.market.insights_loading}</p></Panel>
+          )}
+
+          <Panel>
+            <div className="mb-3">
+              <h3 className="font-semibold text-zinc-900">{t.market.network_title}</h3>
+            </div>
+            <div className="grid gap-3 sm:grid-cols-2 lg:grid-cols-3">
+              <MetricPanel label={t.market.network_hashrate} value={formatHashrate(marketInsights?.network.hashrate ?? null)} />
+              <MetricPanel
+                label={t.market.network_difficulty}
+                value={marketInsights?.network.difficulty == null
+                  ? '—'
+                  : new Intl.NumberFormat('en-US', { notation: 'compact', maximumFractionDigits: 2 }).format(marketInsights.network.difficulty)}
+              />
+              <MetricPanel label={t.market.network_height} value={formatMarketNumber(marketInsights?.network.blockHeight ?? null, 0)} />
+              <MetricPanel
+                label={t.market.network_block_time}
+                value={marketInsights?.network.averageBlockTimeMinutes == null
+                  ? '—'
+                  : `${marketInsights.network.averageBlockTimeMinutes.toFixed(2)} min`}
+              />
+              <MetricPanel label={t.market.network_transactions_day} value={formatMarketNumber(marketInsights?.network.transactionsPerDay ?? null, 0)} />
+              <MetricPanel label={t.market.network_active_addresses} value={formatMarketNumber(marketInsights?.network.activeAddresses ?? null, 0)} />
+            </div>
+          </Panel>
+
+          <Panel>
+            <div className="mb-3">
+              <h3 className="font-semibold text-zinc-900">{t.market.supply_title}</h3>
+              <p className="mt-1 text-xs text-zinc-500">{t.market.supply_note}</p>
+            </div>
+            <div className="grid gap-3 sm:grid-cols-2 lg:grid-cols-3">
+              <MetricPanel label={t.market.supply_issued} value={marketInsights?.supply.issuedBtc == null ? '—' : formatBtc(marketInsights.supply.issuedBtc)} />
+              <MetricPanel label={t.market.supply_remaining} value={marketInsights?.supply.remainingBtc == null ? '—' : formatBtc(marketInsights.supply.remainingBtc)} />
+              <MetricPanel label={t.market.supply_annual_issuance} value={marketInsights?.supply.annualIssuanceBtc == null ? '—' : formatBtc(marketInsights.supply.annualIssuanceBtc)} />
+              <MetricPanel label={t.market.supply_inflation} value={formatPercent(marketInsights?.supply.annualInflationRate ?? null)} />
+              <MetricPanel label={t.market.supply_stock_to_flow} value={marketInsights?.supply.stockToFlow == null ? '—' : marketInsights.supply.stockToFlow.toFixed(2)} />
+            </div>
+          </Panel>
+
+          <Panel>
+            <div className="mb-3">
+              <h3 className="font-semibold text-zinc-900">{t.market.mining_title}</h3>
+            </div>
+            <div className="grid gap-3 sm:grid-cols-2 lg:grid-cols-3">
+              <MetricPanel label={t.market.mining_subsidy} value={marketInsights?.mining.blockSubsidy == null ? '—' : formatBtc(marketInsights.mining.blockSubsidy)} />
+              <MetricPanel label={t.market.mining_revenue} value={formatMarketCurrency(marketInsights?.mining.minerRevenueUsd ?? null, 'usd', 0)} />
+              <MetricPanel label={t.market.mining_next_adjustment} value={formatMetricDate(marketInsights?.mining.estimatedNextDifficultyDate ?? null)} />
+              <MetricPanel label={t.market.mining_change} value={formatPercent(marketInsights?.mining.estimatedDifficultyChangePercent ?? null)} />
+              <MetricPanel
+                label={t.market.mining_fees}
+                value={marketInsights?.mining.averageFeesBtcPerDay == null ? '—' : formatBtc(marketInsights.mining.averageFeesBtcPerDay)}
+              />
+              <MetricPanel
+                label={t.market.mining_block_size}
+                value={marketInsights?.mining.latestBlockSizeBytes == null
+                  ? '—'
+                  : `${formatMarketNumber(marketInsights.mining.latestBlockSizeBytes, 0)} bytes`}
+              />
+              <MetricPanel
+                label={t.market.mining_block_weight}
+                value={marketInsights?.mining.latestBlockWeight == null
+                  ? '—'
+                  : `${formatMarketNumber(marketInsights.mining.latestBlockWeight, 0)} WU`}
+              />
+              <MetricPanel
+                label={t.market.mining_block_transactions}
+                value={formatMarketNumber(marketInsights?.mining.latestBlockTransactionCount ?? null, 0)}
+              />
+            </div>
+          </Panel>
+
+          <Panel>
+            <div className="mb-3">
+              <h3 className="font-semibold text-zinc-900">{t.market.mempool_title}</h3>
+            </div>
+            <div className="grid gap-3 sm:grid-cols-2 lg:grid-cols-3">
+              <MetricPanel label={t.market.mempool_transactions} value={formatMarketNumber(marketInsights?.mempool.transactionCount ?? null, 0)} />
+              <MetricPanel
+                label={t.market.mempool_size}
+                value={marketInsights?.mempool.virtualSizeBytes == null
+                  ? '—'
+                  : `${new Intl.NumberFormat('en-US', { notation: 'compact', maximumFractionDigits: 2 }).format(marketInsights.mempool.virtualSizeBytes)} vB`}
+              />
+              <MetricPanel label={t.market.fee_next_block} value={marketInsights?.mempool.fastestFeeSatVb == null ? '—' : `${marketInsights.mempool.fastestFeeSatVb} sat/vB`} />
+              <MetricPanel label={t.market.fee_three_blocks} value={marketInsights?.mempool.threeBlockFeeSatVb == null ? '—' : `${marketInsights.mempool.threeBlockFeeSatVb} sat/vB`} />
+              <MetricPanel label={t.market.fee_six_blocks} value={marketInsights?.mempool.sixBlockFeeSatVb == null ? '—' : `${marketInsights.mempool.sixBlockFeeSatVb} sat/vB`} />
+              <MetricPanel label={t.market.fee_minimum} value={marketInsights?.mempool.minimumFeeSatVb == null ? '—' : `${marketInsights.mempool.minimumFeeSatVb} sat/vB`} />
+            </div>
+          </Panel>
+
+          <Panel>
+            <div className="mb-3">
+              <h3 className="font-semibold text-zinc-900">{t.market.onchain_title}</h3>
+            </div>
+            <div className="grid gap-3 sm:grid-cols-2 lg:grid-cols-3">
+              <MetricPanel label={t.market.onchain_volume} value={marketInsights?.onChain.transactionVolumeBtc == null ? '—' : formatBtc(marketInsights.onChain.transactionVolumeBtc)} />
+              <MetricPanel label={t.market.onchain_average_value} value={marketInsights?.onChain.averageTransactionValueBtc == null ? '—' : formatBtc(marketInsights.onChain.averageTransactionValueBtc)} />
+              <MetricPanel label={t.market.mining_fees} value={marketInsights?.onChain.averageFeesBtcPerDay == null ? '—' : formatBtc(marketInsights.onChain.averageFeesBtcPerDay)} />
+            </div>
+            <p className="mt-3 text-xs text-zinc-500">{t.market.onchain_note}</p>
+          </Panel>
+          <p className="text-xs text-zinc-500">
+            {t.market.insights_note}
+            {marketInsights?.updatedAt ? ` ${t.market.updated_at}: ${formatMarketTimestamp(marketInsights.updatedAt)}.` : ''}
+          </p>
+
           </section>
         </div>
       )}
