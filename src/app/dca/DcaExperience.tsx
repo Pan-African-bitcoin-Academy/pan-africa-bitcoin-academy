@@ -3815,6 +3815,7 @@ export default function DcaExperience() {
                 walletTransferDate: purchase.walletTransferDate,
               }))}
               priceHistory={market?.prices ?? []}
+              portfolioHistoryTitle={t.dashboard.portfolio_history}
               error={walletError}
               currentPriceBtc={market?.currentPrice ?? null}
               dcaPortfolioBtc={purchaseStats.totalBtc}

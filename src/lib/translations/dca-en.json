@@ -235,6 +235,7 @@
     "record_edit_active_label": "Currently editing this record",
     "record_delete_label": "Delete purchase",
     "wallets_badge": "Watch-Only Wallets",
+    "portfolio_history": "Portfolio history",
     "form_add_to_portfolio": "Add to portfolio",
     "form_add_to_portfolio_hint": "Assign this purchase to a saved plan or the main portfolio.",
     "form_purchase_date": "Purchase date",

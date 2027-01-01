@@ -75,6 +75,7 @@ interface WalletDashboardProps {
   snapshots: WalletSnapshotRecord[];
   manualRecords: ManualPortfolioRecord[];
   priceHistory: PricePoint[];
+  portfolioHistoryTitle: string;
   error?: string;
   currentPriceBtc: number | null;
   dcaPortfolioBtc: number; // from manual DCA entries
@@ -426,6 +427,7 @@ export default function WalletDashboard({
   snapshots,
   manualRecords,
   priceHistory,
+  portfolioHistoryTitle,
   error,
   currentPriceBtc,
   dcaPortfolioBtc,
@@ -630,7 +632,7 @@ export default function WalletDashboard({
       {portfolioHistory.length > 0 && (
         <div className="rounded-2xl border border-zinc-200 bg-white p-4 shadow-xs sm:p-5">
           <div className="mb-4">
-            <h3 className="font-semibold text-zinc-900">Portfolio history</h3>
+            <h3 className="font-semibold text-zinc-900">{portfolioHistoryTitle}</h3>
           </div>
           <div className="h-80 w-full min-w-0">
             <ResponsiveContainer width="100%" height="100%">
