@@ -164,6 +164,7 @@ export function detectLiquidityPools(params: {
       distancePercent: Number(distancePercent.toFixed(3)),
       hierarchyTier,
       priorityRank,
+      relevance: Math.abs(distancePercent) <= 5.0 ? "ACTIONABLE" : "DISTANT_HISTORICAL",
     });
 
     if (evalResult.sweepCandle) {

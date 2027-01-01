@@ -227,6 +227,14 @@ export function analyzeSessions(
   const isWeekend = utcDay === 0 || utcDay === 6;
   const isMajorHoliday = (utcMonth === 1 && utcDate === 1) || (utcMonth === 12 && utcDate === 25);
   const marketClosedOrHoliday = isWeekend || isMajorHoliday;
+  const exchangeStatus: SessionAnalysis["exchangeStatus"] = isMajorHoliday
+    ? "CLOSED_HOLIDAY"
+    : isWeekend
+      ? "CLOSED_WEEKEND"
+      : "OPEN";
+  const scheduledSession = activeSession;
+  const liveSessionDelivery: SessionAnalysis["liveSessionDelivery"] =
+    marketClosedOrHoliday ? "UNAVAILABLE" : "ACTIVE";
   const marketStatusLabel = isMajorHoliday
     ? "MARKET HOLIDAY (Major Exchanges Closed)"
     : isWeekend
@@ -266,6 +274,9 @@ export function analyzeSessions(
     usDstActive,
     marketClosedOrHoliday,
     marketStatusLabel,
+    scheduledSession,
+    exchangeStatus,
+    liveSessionDelivery,
     activeSession,
     activeKillZone,
     asian,

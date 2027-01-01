@@ -125,6 +125,7 @@ export interface LiquidityPool {
   distancePercent: number;
   hierarchyTier?: "EXTERNAL_HTF" | "PERIOD_KEY" | "EQUAL_POOL" | "SESSION_POOL" | "INTERNAL_RANGE";
   priorityRank?: number;
+  relevance?: "ACTIONABLE" | "DISTANT_HISTORICAL";
 }
 
 export interface LiquiditySweep {
@@ -262,6 +263,9 @@ export interface SessionAnalysis {
   usDstActive: boolean;
   marketClosedOrHoliday?: boolean;
   marketStatusLabel?: string;
+  scheduledSession?: "ASIAN" | "LONDON" | "NEW_YORK" | "OFF_HOURS";
+  exchangeStatus?: "OPEN" | "CLOSED_HOLIDAY" | "CLOSED_WEEKEND";
+  liveSessionDelivery?: "ACTIVE" | "UNAVAILABLE";
   activeSession: "ASIAN" | "LONDON" | "NEW_YORK" | "OFF_HOURS";
   activeKillZone: "LONDON_KILL_ZONE" | "NY_KILL_ZONE" | "NY_AM" | "LONDON_NY_OVERLAP" | "NY_PM" | "LONDON_CLOSE" | "NONE";
   asian: SessionRange;
@@ -417,6 +421,8 @@ export interface DirectionalBiasResult {
   biasLifecycle?: BiasLifecycleState;
   decisionMatrix?: DecisionMatrix;
   setupTracker?: SetupConfirmationTracker;
+  bullishTracker?: SetupConfirmationTracker;
+  bearishTracker?: SetupConfirmationTracker;
   consistencyReport?: ConsistencyCheckReport;
   regime?: MarketRegime;
   confidence: ConfidenceLevel;

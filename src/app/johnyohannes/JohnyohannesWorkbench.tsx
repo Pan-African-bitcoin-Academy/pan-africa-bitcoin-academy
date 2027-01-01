@@ -726,8 +726,9 @@ export function JohnyohannesWorkbench() {
                     {analysis.liquidity.pools
                       .filter(
                         (p) =>
-                          ["PDH", "PDL", "PWH", "PWL", "PMH", "PML", "EQUAL_HIGHS", "EQUAL_LOWS"].includes(p.category) ||
-                          (p.status === "UNTOUCHED" && (p.hierarchyTier === "EXTERNAL_HTF" || p.timeframe === "4H")),
+                          p.relevance !== "DISTANT_HISTORICAL" &&
+                          (["PDH", "PDL", "PWH", "PWL", "PMH", "PML", "EQUAL_HIGHS", "EQUAL_LOWS"].includes(p.category) ||
+                            (p.status === "UNTOUCHED" && (p.hierarchyTier === "EXTERNAL_HTF" || p.timeframe === "4H"))),
                       )
                       .slice(0, 12)
                       .map((pool) => (
@@ -797,7 +798,11 @@ export function JohnyohannesWorkbench() {
                     <span className="text-xs text-amber-200">{sessions.powerOfThreePhase}</span>
                   </div>
                   <p className="mt-1 text-xs text-slate-400">
-                    {sessions.currentEatTime} · Active: <strong className="text-white">{sessions.activeSession}</strong> ({sessions.activeKillZone})
+                    {sessions.currentEatTime} · Scheduled: <strong className="text-white">{sessions.scheduledSession ?? sessions.activeSession}</strong> · Exchange:{" "}
+                    <strong className={sessions.exchangeStatus === "OPEN" ? "text-emerald-300" : "text-rose-300"}>
+                      {sessions.exchangeStatus?.replace(/_/g, " ") ?? "OPEN"}
+                    </strong>{" "}
+                    · Delivery: <strong className="text-slate-200">{sessions.liveSessionDelivery ?? "ACTIVE"}</strong>
                   </p>
                   <div className="mt-4 grid gap-3 sm:grid-cols-3 text-xs">
                     {[sessions.asian, sessions.london, sessions.newYork].map((s) => (
