@@ -146,8 +146,8 @@ interface MarketData {
   networkStats: {
     blockHeight: number;
     blockSubsidy: number;
+    nextHalvingHeight: number;
     blocksUntilHalving: number;
-    estimatedNextHalving: string;
     previousHalvingDate: string | null;
   } | null;
   lastUpdated: string;
@@ -161,21 +161,14 @@ interface MarketData {
 }
 
 interface MarketInsights {
-  source: { network: string; mempool: string };
   network: {
     blockHeight: number | null;
-    hashrate: number | null;
     difficulty: number | null;
     averageBlockTimeMinutes: number | null;
-    transactionsPerDay: number | null;
-    activeAddresses: number | null;
   };
   mining: {
     blockSubsidy: number | null;
-    minerRevenueUsd: number | null;
-    estimatedNextDifficultyDate: number | null;
-    estimatedDifficultyChangePercent: number | null;
-    averageFeesBtcPerDay: number | null;
+    transactionFeesLatestDayBtc: number | null;
     latestBlockSizeBytes: number | null;
     latestBlockWeight: number | null;
     latestBlockTransactionCount: number | null;
@@ -183,24 +176,15 @@ interface MarketInsights {
   supply: {
     issuedBtc: number | null;
     remainingBtc: number | null;
-    annualIssuanceBtc: number | null;
-    annualInflationRate: number | null;
-    stockToFlow: number | null;
   };
   onChain: {
-    transactionVolumeBtc: number | null;
-    averageTransactionValueBtc: number | null;
-    averageFeesBtcPerDay: number | null;
+    transactionsPerDay: number | null;
+    activeAddresses: number | null;
   };
   mempool: {
     transactionCount: number | null;
     virtualSizeBytes: number | null;
-    fastestFeeSatVb: number | null;
-    threeBlockFeeSatVb: number | null;
-    sixBlockFeeSatVb: number | null;
-    minimumFeeSatVb: number | null;
   };
-  updatedAt: string;
 }
 
 interface MarketMetricPoint {
@@ -473,20 +457,9 @@ function formatMarketNumber(value: number | null, maximumFractionDigits = 2) {
   return new Intl.NumberFormat('en-US', { maximumFractionDigits }).format(value);
 }
 
-function formatHashrate(value: number | null) {
-  if (value === null || !Number.isFinite(value) || value <= 0) return '—';
-  return `${formatMarketNumber(value / 1e18, 2)} EH/s`;
-}
-
 function formatPercent(value: number | null) {
   if (value === null || !Number.isFinite(value)) return '—';
   return `${value > 0 ? '+' : ''}${value.toFixed(2)}%`;
-}
-
-function formatMetricDate(value: number | null) {
-  if (value === null || !Number.isFinite(value)) return '—';
-  const date = new Date(value);
-  return Number.isFinite(date.getTime()) ? formatMarketTimestamp(date.toISOString()) : '—';
 }
 
 function formatBtc(value: number) {
@@ -4030,7 +4003,6 @@ export default function DcaExperience() {
                   className="min-h-10 rounded-lg border border-zinc-200 bg-white px-3 text-sm text-zinc-800"
                 />
               </label>
-              <p className="max-w-xl text-xs text-zinc-500">{t.market.custom_range_note}</p>
             </div>
           )}
           {marketError && <MarketError message={marketError} onRetry={() => void loadMarket(marketDays, marketCurrency)} />}
@@ -4132,9 +4104,6 @@ export default function DcaExperience() {
                 allowFullScreen
               />
             </div>
-            <p className="mt-2 text-xs text-zinc-500">
-              TradingView · BITSTAMP:BTC{marketCurrency.toUpperCase()} · {getTradingViewInterval(marketDays).label} · UTC. Feed and history may differ from the market summary above.
-            </p>
           </Panel>
           {marketDays === 'max' && (
             <Panel>
@@ -4156,7 +4125,6 @@ export default function DcaExperience() {
                     )
                     .replace('{source}', historicalPriceSource || 'Blockchain.com')}
                 </p>
-                <p className="mt-1 text-xs text-zinc-500">{t.market.daily_history_note}</p>
               </div>
                 {selectedHistoryEventId && (() => {
                   const selectedEvent = historyEvents.find((event) => event.id === selectedHistoryEventId);
@@ -4237,7 +4205,6 @@ export default function DcaExperience() {
                 ) : <p className="py-12 text-center text-sm text-zinc-500">{t.market.chart_no_data}</p>}
               <BitcoinHistoryTimeline
                 events={historyEvents}
-                prices={historicalPrices}
                 loading={historyEventsLoading}
                 error={historyEventsError}
                 labels={t.market}
@@ -4582,7 +4549,7 @@ export default function DcaExperience() {
                   {
                     label: t.market.halving_next,
                     value: displayMarket?.networkStats
-                      ? formatDate(displayMarket.networkStats.estimatedNextHalving)
+                      ? displayMarket.networkStats.nextHalvingHeight.toLocaleString('en-US')
                       : '—',
                   },
                   {
@@ -4626,7 +4593,6 @@ export default function DcaExperience() {
           <Panel>
             <div className="mb-3">
               <h3 className="font-semibold text-zinc-900">{t.market.performance_title}</h3>
-              <p className="mt-1 text-xs text-zinc-500">{t.market.performance_note}</p>
             </div>
             {historicalPriceLoading && historicalPriceCoverage !== 'all' && (
               <p className="mb-3 text-xs text-zinc-500">{t.market.historical_loading}</p>
@@ -4678,9 +4644,9 @@ export default function DcaExperience() {
               />
               <MetricPanel
                 label={t.market.performance_volatility}
-                value={marketPerformance.annualizedVolatility == null
+                value={marketPerformance.dailyVolatility == null
                   ? '—'
-                  : `${marketPerformance.annualizedVolatility.toFixed(2)}%`}
+                  : `${marketPerformance.dailyVolatility.toFixed(2)}%`}
               />
             </div>
           </Panel>
@@ -4708,7 +4674,6 @@ export default function DcaExperience() {
               <h3 className="font-semibold text-zinc-900">{t.market.network_title}</h3>
             </div>
             <div className="grid gap-3 sm:grid-cols-2 lg:grid-cols-3">
-              <MetricPanel label={t.market.network_hashrate} value={formatHashrate(marketInsights?.network.hashrate ?? null)} />
               <MetricPanel
                 label={t.market.network_difficulty}
                 value={marketInsights?.network.difficulty == null
@@ -4722,22 +4687,16 @@ export default function DcaExperience() {
                   ? '—'
                   : `${marketInsights.network.averageBlockTimeMinutes.toFixed(2)} min`}
               />
-              <MetricPanel label={t.market.network_transactions_day} value={formatMarketNumber(marketInsights?.network.transactionsPerDay ?? null, 0)} />
-              <MetricPanel label={t.market.network_active_addresses} value={formatMarketNumber(marketInsights?.network.activeAddresses ?? null, 0)} />
             </div>
           </Panel>
 
           <Panel>
             <div className="mb-3">
               <h3 className="font-semibold text-zinc-900">{t.market.supply_title}</h3>
-              <p className="mt-1 text-xs text-zinc-500">{t.market.supply_note}</p>
             </div>
             <div className="grid gap-3 sm:grid-cols-2 lg:grid-cols-3">
               <MetricPanel label={t.market.supply_issued} value={marketInsights?.supply.issuedBtc == null ? '—' : formatBtc(marketInsights.supply.issuedBtc)} />
               <MetricPanel label={t.market.supply_remaining} value={marketInsights?.supply.remainingBtc == null ? '—' : formatBtc(marketInsights.supply.remainingBtc)} />
-              <MetricPanel label={t.market.supply_annual_issuance} value={marketInsights?.supply.annualIssuanceBtc == null ? '—' : formatBtc(marketInsights.supply.annualIssuanceBtc)} />
-              <MetricPanel label={t.market.supply_inflation} value={formatPercent(marketInsights?.supply.annualInflationRate ?? null)} />
-              <MetricPanel label={t.market.supply_stock_to_flow} value={marketInsights?.supply.stockToFlow == null ? '—' : marketInsights.supply.stockToFlow.toFixed(2)} />
             </div>
           </Panel>
 
@@ -4747,12 +4706,9 @@ export default function DcaExperience() {
             </div>
             <div className="grid gap-3 sm:grid-cols-2 lg:grid-cols-3">
               <MetricPanel label={t.market.mining_subsidy} value={marketInsights?.mining.blockSubsidy == null ? '—' : formatBtc(marketInsights.mining.blockSubsidy)} />
-              <MetricPanel label={t.market.mining_revenue} value={formatMarketCurrency(marketInsights?.mining.minerRevenueUsd ?? null, 'usd', 0)} />
-              <MetricPanel label={t.market.mining_next_adjustment} value={formatMetricDate(marketInsights?.mining.estimatedNextDifficultyDate ?? null)} />
-              <MetricPanel label={t.market.mining_change} value={formatPercent(marketInsights?.mining.estimatedDifficultyChangePercent ?? null)} />
               <MetricPanel
                 label={t.market.mining_fees}
-                value={marketInsights?.mining.averageFeesBtcPerDay == null ? '—' : formatBtc(marketInsights.mining.averageFeesBtcPerDay)}
+                value={marketInsights?.mining.transactionFeesLatestDayBtc == null ? '—' : formatBtc(marketInsights.mining.transactionFeesLatestDayBtc)}
               />
               <MetricPanel
                 label={t.market.mining_block_size}
@@ -4785,10 +4741,6 @@ export default function DcaExperience() {
                   ? '—'
                   : `${new Intl.NumberFormat('en-US', { notation: 'compact', maximumFractionDigits: 2 }).format(marketInsights.mempool.virtualSizeBytes)} vB`}
               />
-              <MetricPanel label={t.market.fee_next_block} value={marketInsights?.mempool.fastestFeeSatVb == null ? '—' : `${marketInsights.mempool.fastestFeeSatVb} sat/vB`} />
-              <MetricPanel label={t.market.fee_three_blocks} value={marketInsights?.mempool.threeBlockFeeSatVb == null ? '—' : `${marketInsights.mempool.threeBlockFeeSatVb} sat/vB`} />
-              <MetricPanel label={t.market.fee_six_blocks} value={marketInsights?.mempool.sixBlockFeeSatVb == null ? '—' : `${marketInsights.mempool.sixBlockFeeSatVb} sat/vB`} />
-              <MetricPanel label={t.market.fee_minimum} value={marketInsights?.mempool.minimumFeeSatVb == null ? '—' : `${marketInsights.mempool.minimumFeeSatVb} sat/vB`} />
             </div>
           </Panel>
 
@@ -4797,16 +4749,10 @@ export default function DcaExperience() {
               <h3 className="font-semibold text-zinc-900">{t.market.onchain_title}</h3>
             </div>
             <div className="grid gap-3 sm:grid-cols-2 lg:grid-cols-3">
-              <MetricPanel label={t.market.onchain_volume} value={marketInsights?.onChain.transactionVolumeBtc == null ? '—' : formatBtc(marketInsights.onChain.transactionVolumeBtc)} />
-              <MetricPanel label={t.market.onchain_average_value} value={marketInsights?.onChain.averageTransactionValueBtc == null ? '—' : formatBtc(marketInsights.onChain.averageTransactionValueBtc)} />
-              <MetricPanel label={t.market.mining_fees} value={marketInsights?.onChain.averageFeesBtcPerDay == null ? '—' : formatBtc(marketInsights.onChain.averageFeesBtcPerDay)} />
+              <MetricPanel label={t.market.network_transactions_day} value={formatMarketNumber(marketInsights?.onChain.transactionsPerDay ?? null, 0)} />
+              <MetricPanel label={t.market.network_active_addresses} value={formatMarketNumber(marketInsights?.onChain.activeAddresses ?? null, 0)} />
             </div>
-            <p className="mt-3 text-xs text-zinc-500">{t.market.onchain_note}</p>
           </Panel>
-          <p className="text-xs text-zinc-500">
-            {t.market.insights_note}
-            {marketInsights?.updatedAt ? ` ${t.market.updated_at}: ${formatMarketTimestamp(marketInsights.updatedAt)}.` : ''}
-          </p>
 
           </section>
         </div>

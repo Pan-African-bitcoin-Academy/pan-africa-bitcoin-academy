@@ -66,7 +66,7 @@ export function calculateMarketPerformance(
   yearStart.setUTCHours(0, 0, 0, 0);
   yearStart.setUTCMonth(0, 1);
 
-  const annualizedReturns: number[] = [];
+  const dailyReturns: number[] = [];
   const oneYearAgo = now - 365 * 24 * 60 * 60 * 1000;
   for (let index = 1; index < prices.length; index += 1) {
     const previous = prices[index - 1];
@@ -77,16 +77,16 @@ export function calculateMarketPerformance(
       gap > 0 &&
       gap <= 3 * 24 * 60 * 60 * 1000
     ) {
-      annualizedReturns.push(Math.log(current.price / previous.price));
+      dailyReturns.push(Math.log(current.price / previous.price));
     }
   }
 
-  let annualizedVolatility: number | null = null;
-  if (annualizedReturns.length > 1) {
-    const mean = annualizedReturns.reduce((sum, value) => sum + value, 0) / annualizedReturns.length;
-    const variance = annualizedReturns.reduce((sum, value) => sum + (value - mean) ** 2, 0) /
-      (annualizedReturns.length - 1);
-    annualizedVolatility = Math.sqrt(variance * 365) * 100;
+  let dailyVolatility: number | null = null;
+  if (dailyReturns.length > 1) {
+    const mean = dailyReturns.reduce((sum, value) => sum + value, 0) / dailyReturns.length;
+    const variance = dailyReturns.reduce((sum, value) => sum + (value - mean) ** 2, 0) /
+      (dailyReturns.length - 1);
+    dailyVolatility = Math.sqrt(variance) * 100;
   }
 
   return {
@@ -112,6 +112,6 @@ export function calculateMarketPerformance(
         const highest = prices.reduce((value, point) => Math.max(value, point.price), 0);
         return highest > 0 ? ((usableCurrentPrice / highest) - 1) * 100 : null;
       })(),
-    annualizedVolatility,
+    dailyVolatility,
   };
 }

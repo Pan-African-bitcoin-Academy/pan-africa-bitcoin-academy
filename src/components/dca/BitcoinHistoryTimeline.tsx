@@ -2,11 +2,9 @@
 
 import { useMemo, useState } from 'react';
 import type { BitcoinHistoryCategory, BitcoinHistoryEvent } from '@/lib/bitcoin-history';
-import type { PricePoint } from '@/app/dca/dca-calculations';
 
 interface TimelineLabels {
   history_timeline_title: string;
-  history_timeline_subtitle: string;
   history_search_label: string;
   history_search_placeholder: string;
   history_category_label: string;
@@ -30,12 +28,10 @@ interface TimelineLabels {
   history_category_security: string;
   history_category_policy: string;
   history_category_shocks: string;
-  history_coverage_note: string;
 }
 
 interface BitcoinHistoryTimelineProps {
   events: BitcoinHistoryEvent[];
-  prices: PricePoint[];
   loading: boolean;
   error: string;
   labels: TimelineLabels;
@@ -107,15 +103,8 @@ function formatEventDate(event: BitcoinHistoryEvent) {
   return new Intl.DateTimeFormat('en', { dateStyle: 'medium', timeZone: 'UTC' }).format(date);
 }
 
-function formatDate(value: string) {
-  return new Intl.DateTimeFormat('en', { dateStyle: 'medium', timeZone: 'UTC' }).format(
-    new Date(`${value}T00:00:00.000Z`),
-  );
-}
-
 export function BitcoinHistoryTimeline({
   events,
-  prices,
   loading,
   error,
   labels,
@@ -151,22 +140,12 @@ export function BitcoinHistoryTimeline({
   }, [category, events, from, order, query, to]);
 
   const selectedEvent = events.find((event) => event.id === selectedEventId) ?? null;
-  const earliestPriceDate = prices[0]
-    ? new Date(prices[0].timestamp).toISOString().slice(0, 10)
-    : null;
-
   return (
     <section aria-labelledby="bitcoin-history-timeline-heading" className="mt-7 border-t border-zinc-200 pt-6">
       <header className="max-w-3xl">
         <h4 id="bitcoin-history-timeline-heading" className="text-lg font-semibold text-zinc-900">
           {labels.history_timeline_title}
         </h4>
-        <p className="mt-1 text-sm leading-6 text-zinc-600">{labels.history_timeline_subtitle}</p>
-        {earliestPriceDate && (
-          <p className="mt-2 text-xs text-zinc-500">
-            {labels.history_coverage_note.replace('{from}', formatDate(earliestPriceDate))}
-          </p>
-        )}
       </header>
 
       <div className="mt-4 grid gap-2 sm:grid-cols-2 xl:grid-cols-5">

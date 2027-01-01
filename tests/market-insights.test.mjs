@@ -59,7 +59,8 @@ test('computes price changes, volatility and historical extrema', () => {
   assert.ok(summary.changeYtd > 0);
   assert.ok(summary.change1y > 0);
   assert.ok(summary.change4y > 0);
-  assert.ok(summary.annualizedVolatility > 0);
+  assert.ok(summary.dailyVolatility > 0);
+  assert.ok(summary.dailyVolatility < 1);
   assert.equal(summary.allTimeLow.price, 100);
   assert.equal(summary.allTimeHigh.price, dailyPrices[dailyPrices.length - 1].price);
   assert.equal(summary.distanceFromHigh, 0);
@@ -74,6 +75,6 @@ test('returns unavailable changes when the historical range is not covered', () 
   );
   assert.equal(summary.change7d, null);
   assert.equal(summary.change4y, null);
-  assert.equal(summary.annualizedVolatility, null);
+  assert.equal(summary.dailyVolatility, null);
 });
 

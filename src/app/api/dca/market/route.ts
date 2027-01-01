@@ -1,4 +1,5 @@
 import { NextRequest, NextResponse } from 'next/server';
+import { getBitcoinSupplyAtHeight } from '@/app/dca/market-insights';
 
 const ALLOWED_RANGES = new Set(['1', '7', '30', '90', '180', '365', 'max']);
 const ALLOWED_CURRENCIES = new Set(['usd', 'eur', 'gbp']);
@@ -17,8 +18,8 @@ const HISTORICAL_HALVING_DATES: Record<number, string> = {
 interface BitcoinNetworkStats {
   blockHeight: number;
   blockSubsidy: number;
+  nextHalvingHeight: number;
   blocksUntilHalving: number;
-  estimatedNextHalving: string;
   previousHalvingDate: string | null;
 }
 
@@ -41,14 +42,13 @@ async function getBitcoinNetworkStats(): Promise<BitcoinNetworkStats | null> {
 
     const halvingNumber = Math.floor(blockHeight / HALVING_INTERVAL);
     const nextHalvingHeight = (halvingNumber + 1) * HALVING_INTERVAL;
+    const { currentSubsidyBtc } = getBitcoinSupplyAtHeight(blockHeight);
 
     return {
       blockHeight,
-      blockSubsidy: 50 / 2 ** halvingNumber,
+      blockSubsidy: currentSubsidyBtc,
+      nextHalvingHeight,
       blocksUntilHalving: nextHalvingHeight - blockHeight,
-      estimatedNextHalving: new Date(
-        Date.now() + (nextHalvingHeight - blockHeight) * 10 * 60 * 1000,
-      ).toISOString(),
       previousHalvingDate: HISTORICAL_HALVING_DATES[halvingNumber] ?? null,
     };
   } catch (error) {
