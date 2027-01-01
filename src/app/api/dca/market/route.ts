@@ -93,6 +93,11 @@ export async function GET(request: NextRequest) {
     return NextResponse.json({ error: 'Unsupported historical range.' }, { status: 400 });
   }
   const candleDays = requestedRange === 'max' ? '365' : requestedRange;
+  const historyDays = requestedRange === 'max'
+    ? 'max'
+    : Number(requestedRange) < 365
+      ? '365'
+      : requestedRange;
 
   try {
     const [marketResponse, historyResponse, ohlcResponse, globalResponse, networkStats] = await Promise.all([
@@ -100,7 +105,7 @@ export async function GET(request: NextRequest) {
         next: { revalidate: 30 },
         signal: AbortSignal.timeout(15_000),
       }),
-      fetch(`${COINGECKO_API}/coins/bitcoin/market_chart?vs_currency=${currency}&days=${requestedRange}`, {
+      fetch(`${COINGECKO_API}/coins/bitcoin/market_chart?vs_currency=${currency}&days=${historyDays}`, {
         next: { revalidate: 3600 },
         signal: AbortSignal.timeout(15_000),
       }),
@@ -139,6 +144,8 @@ export async function GET(request: NextRequest) {
       circulating_supply: number | null;
       ath: number | null;
       ath_date: string | null;
+      atl: number | null;
+      atl_date: string | null;
       last_updated: string;
     }>;
     const history = (await historyResponse.json()) as {
@@ -210,6 +217,8 @@ export async function GET(request: NextRequest) {
             : null,
         allTimeHigh: bitcoin.ath,
         allTimeHighDate: bitcoin.ath_date,
+        allTimeLow: bitcoin.atl,
+        allTimeLowDate: bitcoin.atl_date,
         networkStats,
         lastUpdated: bitcoin.last_updated,
         currency,
