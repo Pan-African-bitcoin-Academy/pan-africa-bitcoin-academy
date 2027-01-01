@@ -322,6 +322,55 @@ function getHistoryEventChartRange(event: BitcoinHistoryEvent) {
   return { start, end };
 }
 
+function getTradingViewChartUrl(
+  currency: string,
+  range: string,
+  customStart: string,
+  customEnd: string,
+) {
+  const parameters = new URLSearchParams({
+    frameElementId: 'tradingview_bitcoin_historical',
+    symbol: `BITSTAMP:BTC${currency.toUpperCase()}`,
+    interval: 'D',
+    hidesidetoolbar: '0',
+    symboledit: '1',
+    saveimage: '1',
+    toolbarbg: 'f1f3f6',
+    studies: '[]',
+    theme: 'Light',
+    style: '1',
+    timezone: 'Etc/UTC',
+    withdateranges: '1',
+    hideideas: '1',
+    hidevolume: '0',
+    locale: 'en',
+  });
+
+  if (range === 'custom') {
+    const from = Date.parse(`${customStart}T00:00:00Z`);
+    const to = Date.parse(`${customEnd}T23:59:59Z`);
+    if (Number.isFinite(from) && Number.isFinite(to) && from < to) {
+      parameters.set('from', String(Math.floor(from / 1000)));
+      parameters.set('to', String(Math.floor(to / 1000)));
+    } else {
+      parameters.set('range', '6M');
+    }
+  } else {
+    const widgetRanges: Record<string, string> = {
+      '1': '1D',
+      '7': '5D',
+      '30': '1M',
+      '90': '3M',
+      '180': '6M',
+      '365': '12M',
+      max: 'ALL',
+    };
+    parameters.set('range', widgetRanges[range] ?? '6M');
+  }
+
+  return `https://www.tradingview.com/widgetembed/?${parameters.toString()}`;
+}
+
 function formatCurrency(value: number, maximumFractionDigits = 2) {
   return new Intl.NumberFormat('en-US', {
     style: 'currency',
@@ -4328,22 +4377,45 @@ export default function DcaExperience() {
               <div>
                 <h3 className="font-semibold text-zinc-900">{t.market.chart_title}</h3>
               </div>
-              {displayMarket && <p className="text-xs text-zinc-400">{t.market.chart_updated} {formatMarketTimestamp(displayMarket.lastUpdated)}</p>}
             </div>
-            {marketLoading ? <LoadingPanel text={t.market.chart_loading} /> : marketCandles.length ? (
-              <div className="w-full min-w-0">
-                <CandleChart
-                  key={`${marketDays}-${marketCurrency}`}
-                  data={marketCandles}
-                  currentPrice={displayMarket?.currentPrice ?? null}
-                  currentPriceUpdatedAt={displayMarket?.lastUpdated ?? ''}
-                  currency={marketCurrency}
-                  customRange={marketDays === 'custom'}
-                />
+            <div className="overflow-hidden rounded-xl border border-zinc-200 bg-white">
+              <iframe
+                key={`${marketCurrency}-${marketDays}-${customMarketStart}-${customMarketEnd}`}
+                title={`TradingView Bitcoin to ${marketCurrency.toUpperCase()} chart`}
+                src={getTradingViewChartUrl(
+                  marketCurrency,
+                  marketDays,
+                  customMarketStart,
+                  customMarketEnd,
+                )}
+                className="block h-[430px] w-full sm:h-[520px]"
+                loading="lazy"
+                referrerPolicy="strict-origin-when-cross-origin"
+                allowFullScreen
+              />
+            </div>
+            <p className="mt-2 text-xs text-zinc-500">
+              TradingView · BITSTAMP:BTC{marketCurrency.toUpperCase()} · Daily candles · UTC. Feed and history may differ from the market summary above.
+            </p>
+            <details className="mt-4 rounded-xl border border-zinc-200 bg-zinc-50 px-4 py-3">
+              <summary className="cursor-pointer text-sm font-medium text-zinc-700">
+                Show the CoinGecko chart and candle details
+              </summary>
+              <div className="mt-4">
+                {marketLoading ? <LoadingPanel text={t.market.chart_loading} /> : marketCandles.length ? (
+                  <CandleChart
+                    key={`coingecko-${marketDays}-${marketCurrency}`}
+                    data={marketCandles}
+                    currentPrice={displayMarket?.currentPrice ?? null}
+                    currentPriceUpdatedAt={displayMarket?.lastUpdated ?? ''}
+                    currency={marketCurrency}
+                    customRange={marketDays === 'custom'}
+                  />
+                ) : <p className="py-8 text-center text-sm text-zinc-500">
+                  {displayMarket?.candleError ?? t.market.chart_no_data}
+                </p>}
               </div>
-            ) : <p className="py-12 text-center text-sm text-zinc-500">
-              {displayMarket?.candleError ?? t.market.chart_no_data}
-            </p>}
+            </details>
           </Panel>
           {marketDays === 'max' && (
             <Panel>
@@ -4367,87 +4439,83 @@ export default function DcaExperience() {
                 </p>
                 <p className="mt-1 text-xs text-zinc-500">{t.market.daily_history_note}</p>
               </div>
-              {historicalPriceError ? (
-                <MarketError
-                  message={historicalPriceError}
-                  onRetry={() => void loadHistoricalPrices(true)}
-                />
-              ) : historicalPriceLoading ? (
-                <LoadingPanel text={t.market.chart_loading} />
-              ) : historicalPrices.length ? (
-                <>
-                  {selectedHistoryEventId && (() => {
-                    const selectedEvent = historyEvents.find((event) => event.id === selectedHistoryEventId);
-                    return selectedEvent ? (
-                      <div className="mb-3 rounded-lg border border-orange-200 bg-orange-50 px-4 py-3" role="status">
-                        <p className="text-xs font-semibold uppercase tracking-wide text-orange-800">
-                          {t.market.history_chart_context} · {formatHistoryEventDate(selectedEvent)}
-                        </p>
-                        <p className="mt-1 text-sm font-semibold text-zinc-900">{selectedEvent.title}</p>
-                        <p className="mt-1 text-sm leading-5 text-zinc-700">{selectedEvent.summary}</p>
-                      </div>
-                    ) : null;
-                  })()}
+                {selectedHistoryEventId && (() => {
+                  const selectedEvent = historyEvents.find((event) => event.id === selectedHistoryEventId);
+                  return selectedEvent ? (
+                    <div className="mb-3 rounded-lg border border-orange-200 bg-orange-50 px-4 py-3" role="status">
+                      <p className="text-xs font-semibold uppercase tracking-wide text-orange-800">
+                        {t.market.history_chart_context} · {formatHistoryEventDate(selectedEvent)}
+                      </p>
+                      <p className="mt-1 text-sm font-semibold text-zinc-900">{selectedEvent.title}</p>
+                      <p className="mt-1 text-sm leading-5 text-zinc-700">{selectedEvent.summary}</p>
+                    </div>
+                  ) : null;
+                })()}
+                {historicalPriceError ? (
+                  <MarketError
+                    message={historicalPriceError}
+                    onRetry={() => void loadHistoricalPrices(true)}
+                  />
+                ) : historicalPriceLoading ? (
+                  <LoadingPanel text={t.market.chart_loading} />
+                ) : historicalPrices.length ? (
                   <div className="h-80 w-full min-w-0 sm:h-96">
-                    <ResponsiveContainer width="100%" height="100%">
-                      <LineChart data={historicalPrices} margin={{ top: 8, right: 16, left: 4, bottom: 0 }}>
-                        <CartesianGrid strokeDasharray="3 3" vertical={false} />
-                        <XAxis
-                          dataKey="timestamp"
-                          type="number"
-                          scale="time"
-                          domain={['dataMin', 'dataMax']}
-                          minTickGap={32}
-                          tickFormatter={(value: number) => formatChartDate(new Date(value).toISOString())}
-                          tick={{ fontSize: 11, fill: '#71717a' }}
-                        />
-                        <YAxis
-                          width={64}
-                          tickFormatter={formatYAxisCurrency}
-                          tick={{ fontSize: 11, fill: '#71717a' }}
-                          domain={['auto', 'auto']}
-                        />
-                        <Tooltip
-                          labelFormatter={(value) =>
-                            new Intl.DateTimeFormat('en', {
-                              dateStyle: 'medium',
-                              timeZone: 'UTC',
-                            }).format(new Date(Number(value)))
-                          }
-                          formatter={(value) => [formatMarketCurrency(Number(value), 'usd'), 'BTC/USD']}
-                        />
-                        {selectedHistoryEventId && (() => {
-                          const selectedEvent = historyEvents.find((event) => event.id === selectedHistoryEventId);
-                          if (!selectedEvent) return null;
-                          const range = getHistoryEventChartRange(selectedEvent);
-                          const color = bitcoinHistoryCategoryStyles[selectedEvent.category].marker;
-                          return selectedEvent.date_precision === 'day' ? (
-                            <ReferenceLine x={range.start} stroke={color} strokeDasharray="4 3" />
-                          ) : (
-                            <ReferenceArea
-                              x1={range.start}
-                              x2={range.end}
-                              fill={color}
-                              fillOpacity={0.1}
-                            />
-                          );
-                        })()}
-                        <Line
-                          type="linear"
-                          dataKey="price"
-                          stroke="#f97602"
-                          strokeWidth={1.5}
-                          dot={false}
-                          activeDot={{ r: 4 }}
-                          isAnimationActive={false}
-                        />
-                      </LineChart>
-                    </ResponsiveContainer>
+                  <ResponsiveContainer width="100%" height="100%">
+                    <LineChart data={historicalPrices} margin={{ top: 8, right: 16, left: 4, bottom: 0 }}>
+                      <CartesianGrid strokeDasharray="3 3" vertical={false} />
+                      <XAxis
+                        dataKey="timestamp"
+                        type="number"
+                        scale="time"
+                        domain={['dataMin', 'dataMax']}
+                        minTickGap={32}
+                        tickFormatter={(value: number) => formatChartDate(new Date(value).toISOString())}
+                        tick={{ fontSize: 11, fill: '#71717a' }}
+                      />
+                      <YAxis
+                        width={64}
+                        tickFormatter={formatYAxisCurrency}
+                        tick={{ fontSize: 11, fill: '#71717a' }}
+                        domain={['auto', 'auto']}
+                      />
+                      <Tooltip
+                        labelFormatter={(value) =>
+                          new Intl.DateTimeFormat('en', {
+                            dateStyle: 'medium',
+                            timeZone: 'UTC',
+                          }).format(new Date(Number(value)))
+                        }
+                        formatter={(value) => [formatMarketCurrency(Number(value), 'usd'), 'BTC/USD']}
+                      />
+                      {selectedHistoryEventId && (() => {
+                        const selectedEvent = historyEvents.find((event) => event.id === selectedHistoryEventId);
+                        if (!selectedEvent) return null;
+                        const range = getHistoryEventChartRange(selectedEvent);
+                        const color = bitcoinHistoryCategoryStyles[selectedEvent.category].marker;
+                        return selectedEvent.date_precision === 'day' ? (
+                          <ReferenceLine x={range.start} stroke={color} strokeDasharray="4 3" />
+                        ) : (
+                          <ReferenceArea
+                            x1={range.start}
+                            x2={range.end}
+                            fill={color}
+                            fillOpacity={0.1}
+                          />
+                        );
+                      })()}
+                      <Line
+                        type="linear"
+                        dataKey="price"
+                        stroke="#f97602"
+                        strokeWidth={1.5}
+                        dot={false}
+                        activeDot={{ r: 4 }}
+                        isAnimationActive={false}
+                      />
+                    </LineChart>
+                  </ResponsiveContainer>
                   </div>
-                </>
-              ) : marketLoading ? (
-                <p className="py-12 text-center text-sm text-zinc-500" role="status">{t.market.chart_loading}</p>
-              ) : <p className="py-12 text-center text-sm text-zinc-500">{t.market.chart_no_data}</p>}
+                ) : <p className="py-12 text-center text-sm text-zinc-500">{t.market.chart_no_data}</p>}
               <BitcoinHistoryTimeline
                 events={historyEvents}
                 prices={historicalPrices}
@@ -4769,14 +4837,14 @@ export default function DcaExperience() {
                 </div>
               </Panel>
             </div>
-            <Panel className="relative overflow-hidden border border-slate-800 bg-slate-950 p-5 text-white shadow-lg shadow-slate-900/10 sm:p-7">
-              <div className="pointer-events-none absolute -right-10 -top-20 h-56 w-56 rounded-full bg-orange-500/10 blur-3xl" aria-hidden="true" />
+            <Panel className="relative overflow-hidden border border-zinc-200/80 border-t-2 border-t-orange-500 bg-white p-5 text-zinc-900 shadow-sm transition-shadow duration-200 hover:shadow-lg sm:p-7">
+              <div className="pointer-events-none absolute -right-10 -top-20 h-56 w-56 rounded-full bg-orange-100/70 blur-3xl" aria-hidden="true" />
               <div className="relative">
                 <div className="flex items-center gap-3">
-                  <span className="flex h-10 w-10 shrink-0 items-center justify-center rounded-xl border border-orange-400/20 bg-orange-400/10 text-orange-300">
+                  <span className="flex h-10 w-10 shrink-0 items-center justify-center rounded-xl border border-orange-200 bg-orange-50 text-orange-600">
                     <Coins className="h-5 w-5" aria-hidden="true" />
                   </span>
-                  <h4 className="text-lg font-semibold tracking-tight text-white">{t.market.halving_title}</h4>
+                  <h4 className="text-lg font-semibold tracking-tight text-zinc-900">{t.market.halving_title}</h4>
                 </div>
                 <div className="mt-5 grid gap-3 sm:grid-cols-2 xl:grid-cols-4">
                   {[
@@ -4803,22 +4871,22 @@ export default function DcaExperience() {
                       value: displayMarket?.networkStats?.blocksUntilHalving.toLocaleString('en-US') ?? '—',
                     },
                   ].map((item) => (
-                    <div key={item.label} className="min-w-0 rounded-xl border border-white/10 bg-white/[0.045] p-3.5">
-                      <p className="text-xs font-medium text-slate-400">{item.label}</p>
-                      <p className="mt-1.5 break-words text-base font-semibold tabular-nums text-white">{item.value}</p>
+                    <div key={item.label} className="min-w-0 rounded-xl border border-zinc-200 bg-zinc-50 p-3.5">
+                      <p className="text-xs font-medium text-zinc-500">{item.label}</p>
+                      <p className="mt-1.5 break-words text-base font-semibold tabular-nums text-zinc-900">{item.value}</p>
                     </div>
                   ))}
                 </div>
                 {displayMarket?.networkStats && (
                   <div className="mt-6">
-                    <div className="mb-2.5 flex items-center justify-between gap-3 text-xs text-slate-300">
+                    <div className="mb-2.5 flex items-center justify-between gap-3 text-xs text-zinc-600">
                       <span>{t.market.halving_cycle_progress}</span>
-                      <span className="font-semibold tabular-nums text-orange-300">
+                      <span className="font-semibold tabular-nums text-orange-600">
                         {(((210_000 - displayMarket.networkStats.blocksUntilHalving) / 210_000) * 100).toFixed(1)}%
                       </span>
                     </div>
                     <div
-                      className="h-2.5 overflow-hidden rounded-full bg-white/10 ring-1 ring-inset ring-white/10"
+                      className="h-2.5 overflow-hidden rounded-full bg-zinc-200 ring-1 ring-inset ring-zinc-200"
                       role="progressbar"
                       aria-label={t.market.halving_cycle_progress}
                       aria-valuemin={0}
@@ -4826,7 +4894,7 @@ export default function DcaExperience() {
                       aria-valuenow={Number((((210_000 - displayMarket.networkStats.blocksUntilHalving) / 210_000) * 100).toFixed(1))}
                     >
                       <div
-                        className="h-full rounded-full bg-gradient-to-r from-orange-500 via-amber-400 to-amber-300 transition-[width]"
+                        className="h-full rounded-full bg-gradient-to-r from-orange-600 via-orange-500 to-amber-400 transition-[width]"
                         style={{
                           width: `${((210_000 - displayMarket.networkStats.blocksUntilHalving) / 210_000) * 100}%`,
                         }}
