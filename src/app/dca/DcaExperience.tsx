@@ -39,15 +39,13 @@ import {
   Wallet,
 } from 'lucide-react';
 import { CryptoAuthModal } from '@/components/dca/CryptoAuthModal';
+import { BitcoinSupplyCharts } from '@/components/dca/BitcoinSupplyCharts';
 import { LinkCryptoKeyModal } from '@/components/dca/LinkCryptoKeyModal';
 import ConnectWalletModal from '@/components/dca/ConnectWalletModal';
 import { NotificationBell } from '@/components/dca/NotificationBell';
 import { SmartAlertsModal } from '@/components/dca/SmartAlertsModal';
 import { DcaHealthScoreCard } from '@/components/dca/DcaHealthScoreCard';
-import {
-  BitcoinHistoryTimeline,
-  bitcoinHistoryCategoryStyles,
-} from '@/components/dca/BitcoinHistoryTimeline';
+import { BitcoinHistoryTimeline } from '@/components/dca/BitcoinHistoryTimeline';
 import WalletDashboard, {
   type ManualPortfolioRecord,
   type WalletRecord,
@@ -61,16 +59,12 @@ import {
   Bar,
   BarChart,
   CartesianGrid,
-  Cell,
   ComposedChart,
   Legend,
   Line,
   LineChart,
-  Pie,
-  PieChart,
-  ResponsiveContainer,
-  ReferenceArea,
   ReferenceLine,
+  ResponsiveContainer,
   Tooltip,
   XAxis,
   YAxis,
@@ -136,8 +130,6 @@ interface MarketData {
   low24h: number | null;
   marketCap: number | null;
   tradingVolume24h: number | null;
-  circulatingSupply: number | null;
-  maxSupply: number | null;
   marketCapDominance: number | null;
   allTimeHigh: number | null;
   allTimeHighDate: string | null;
@@ -163,12 +155,11 @@ interface MarketData {
 interface MarketInsights {
   network: {
     blockHeight: number | null;
-    difficulty: number | null;
     averageBlockTimeMinutes: number | null;
+    difficultyHistory: MarketMetricPoint[];
   };
   mining: {
-    blockSubsidy: number | null;
-    transactionFeesLatestDayBtc: number | null;
+    transactionFeesHistory: MarketMetricPoint[];
     latestBlockSizeBytes: number | null;
     latestBlockWeight: number | null;
     latestBlockTransactionCount: number | null;
@@ -178,8 +169,8 @@ interface MarketInsights {
     remainingBtc: number | null;
   };
   onChain: {
-    transactionsPerDay: number | null;
-    activeAddresses: number | null;
+    transactionsHistory: MarketMetricPoint[];
+    activeAddressesHistory: MarketMetricPoint[];
   };
   mempool: {
     transactionCount: number | null;
@@ -216,6 +207,10 @@ function getMarketHistoryAxisTicks(points: MarketMetricPoint[]) {
     .map((point) => point.timestamp);
 }
 
+function getLatestMetricValue(points: MarketMetricPoint[]) {
+  return points.length ? points[points.length - 1].value : null;
+}
+
 function formatMarketHistoryTick(timestamp: number, span: number) {
   const date = new Date(timestamp);
   const options: Intl.DateTimeFormatOptions = span >= 45 * 24 * 60 * 60 * 1000
@@ -233,14 +228,6 @@ interface MarketCandle {
   low: number;
   close: number;
 }
-
-const BITCOIN_SUBSIDY_BY_ERA = [
-  { era: '2009', subsidy: 50 },
-  { era: '2012', subsidy: 25 },
-  { era: '2016', subsidy: 12.5 },
-  { era: '2020', subsidy: 6.25 },
-  { era: '2024', subsidy: 3.125 },
-];
 
 function synchronizeActiveCandle(
   candles: MarketCandle[],
@@ -324,26 +311,6 @@ function todayInputValue() {
 
 function dateOffset(days: number) {
   return new Date(Date.now() + days * 24 * 60 * 60 * 1000).toISOString().slice(0, 10);
-}
-
-function formatHistoryEventDate(event: BitcoinHistoryEvent) {
-  if (event.date_precision === 'year') return event.event_date.slice(0, 4);
-  const date = new Date(`${event.event_date}T00:00:00.000Z`);
-  if (event.date_precision === 'month') {
-    return new Intl.DateTimeFormat('en', { month: 'long', year: 'numeric', timeZone: 'UTC' }).format(date);
-  }
-  return new Intl.DateTimeFormat('en', { dateStyle: 'medium', timeZone: 'UTC' }).format(date);
-}
-
-function getHistoryEventChartRange(event: BitcoinHistoryEvent) {
-  const [yearText, monthText] = event.event_date.split('-');
-  const year = Number(yearText);
-  const start = new Date(`${event.event_date}T00:00:00.000Z`).getTime();
-  if (event.date_precision === 'day') return { start, end: start };
-  const end = event.date_precision === 'year'
-    ? Date.UTC(year + 1, 0, 1) - 1
-    : Date.UTC(year, Number(monthText), 0);
-  return { start, end };
 }
 
 function getTradingViewInterval(range: string) {
@@ -598,6 +565,93 @@ function Panel({
     <section className={`min-w-0 rounded-2xl border border-zinc-200 bg-white p-4 sm:p-6 shadow-xs ${className}`}>
       {children}
     </section>
+  );
+}
+
+function MetricTrendChart({
+  title,
+  points,
+  color,
+  formatValue,
+  emptyMessage,
+}: {
+  title: string;
+  points: MarketMetricPoint[];
+  color: string;
+  formatValue: (value: number) => string;
+  emptyMessage: string;
+}) {
+  const span = points.length > 1
+    ? points[points.length - 1].timestamp - points[0].timestamp
+    : 0;
+  const ticks = getMarketHistoryAxisTicks(points);
+  const latestPoint = getLatestMetricValue(points);
+  const latestTimestamp = points.length ? points[points.length - 1].timestamp : null;
+
+  return (
+    <Panel className="p-4 sm:p-5">
+      <div className="mb-1 flex flex-wrap items-end justify-between gap-2">
+        <h4 className="text-sm font-semibold text-zinc-700">{title}</h4>
+        <div className="text-right">
+          <p className="text-xl font-bold tabular-nums tracking-tight text-zinc-950">
+            {latestPoint == null ? '—' : formatValue(latestPoint)}
+          </p>
+          {latestTimestamp != null && (
+            <time className="text-[11px] text-zinc-500" dateTime={new Date(latestTimestamp).toISOString()}>
+              {formatDate(new Date(latestTimestamp).toISOString())}
+            </time>
+          )}
+        </div>
+      </div>
+      {points.length > 1 ? (
+        <div className="mt-2 h-52 w-full min-w-0">
+          <ResponsiveContainer width="100%" height="100%">
+            <LineChart data={points} margin={{ top: 8, right: 8, left: 0, bottom: 0 }}>
+              <CartesianGrid stroke="#e4e4e7" strokeDasharray="3 4" vertical={false} />
+              <XAxis
+                dataKey="timestamp"
+                type="number"
+                scale="time"
+                domain={['dataMin', 'dataMax']}
+                ticks={ticks}
+                minTickGap={24}
+                tickFormatter={(value: number) => formatMarketHistoryTick(value, span)}
+                tick={{ fontSize: 10, fill: '#71717a' }}
+                tickLine={false}
+                axisLine={false}
+                tickMargin={8}
+              />
+              <YAxis
+                width={58}
+                domain={['auto', 'auto']}
+                tickFormatter={formatValue}
+                tick={{ fontSize: 10, fill: '#71717a' }}
+                tickLine={false}
+                axisLine={false}
+              />
+              <Tooltip
+                labelFormatter={(value) => formatDate(new Date(Number(value)).toISOString())}
+                formatter={(value) => [formatValue(Number(value)), title]}
+                cursor={{ stroke: '#a1a1aa', strokeDasharray: '4 4' }}
+                contentStyle={{ borderRadius: 12, borderColor: '#e4e4e7', boxShadow: '0 8px 24px rgba(24,24,27,0.08)' }}
+                labelStyle={{ color: '#18181b', fontWeight: 600 }}
+              />
+              <Line
+                type="linear"
+                dataKey="value"
+                stroke={color}
+                strokeWidth={2}
+                dot={false}
+                activeDot={{ r: 4, fill: color, stroke: '#fff', strokeWidth: 2 }}
+                isAnimationActive={false}
+              />
+            </LineChart>
+          </ResponsiveContainer>
+        </div>
+      ) : (
+        <p className="py-8 text-center text-sm text-zinc-500">{emptyMessage}</p>
+      )}
+    </Panel>
   );
 }
 
@@ -890,7 +944,6 @@ export default function DcaExperience() {
   const marketRequestId = useRef(0);
   const marketRequestController = useRef<AbortController | null>(null);
   const [historicalPrices, setHistoricalPrices] = useState<PricePoint[]>([]);
-  const [historicalPriceSource, setHistoricalPriceSource] = useState('');
   const [historicalPriceCoverage, setHistoricalPriceCoverage] = useState<'since2020' | 'all'>('since2020');
   const [historicalPriceError, setHistoricalPriceError] = useState('');
   const [historicalPriceLoading, setHistoricalPriceLoading] = useState(false);
@@ -1133,7 +1186,6 @@ export default function DcaExperience() {
         throw new Error('The historical price provider returned incomplete information.');
       }
       setHistoricalPrices(result.prices);
-      setHistoricalPriceSource(result.source);
       setHistoricalPriceCoverage(includeAllHistory ? 'all' : 'since2020');
     } catch (error) {
       setHistoricalPriceError(
@@ -1503,6 +1555,55 @@ export default function DcaExperience() {
       averagePrice: totalBtc > 0 ? (totalSpent + totalFees) / totalBtc : 0,
     };
   }, [portfolioPurchases, market?.currentPrice]);
+
+  const unrealizedGainLossHistory = useMemo(() => {
+    if (!market || portfolioPurchases.length === 0) return [];
+
+    const sortedPurchases = [...portfolioPurchases].sort((a, b) =>
+      a.purchaseDate.localeCompare(b.purchaseDate),
+    );
+    const points: Array<{ timestamp: number; date: string; profitLoss: number }> = [];
+    const sortedPrices = [...market.prices].sort((a, b) => a.timestamp - b.timestamp);
+    let purchaseIndex = 0;
+    let btcHeld = 0;
+    let costBasis = 0;
+    for (const point of sortedPrices) {
+      const date = new Date(point.timestamp).toISOString().slice(0, 10);
+      while (sortedPurchases[purchaseIndex]?.purchaseDate <= date) {
+        const purchase = sortedPurchases[purchaseIndex];
+        btcHeld += purchase.btcReceived;
+        costBasis += purchase.amountUsd + purchase.feesUsd;
+        purchaseIndex += 1;
+      }
+      if (btcHeld > 0) {
+        points.push({
+          timestamp: point.timestamp,
+          date: formatDate(date),
+          profitLoss: btcHeld * point.price - costBasis,
+        });
+      }
+    }
+
+    const currentTimestamp = Date.parse(market.lastUpdated);
+    if (market.currentPrice > 0 && Number.isFinite(currentTimestamp)) {
+      const currentDate = new Date(currentTimestamp).toISOString().slice(0, 10);
+      while (sortedPurchases[purchaseIndex]?.purchaseDate <= currentDate) {
+        const purchase = sortedPurchases[purchaseIndex];
+        btcHeld += purchase.btcReceived;
+        costBasis += purchase.amountUsd + purchase.feesUsd;
+        purchaseIndex += 1;
+      }
+      if (btcHeld > 0 && currentTimestamp >= (points[points.length - 1]?.timestamp ?? 0)) {
+        points.push({
+          timestamp: currentTimestamp,
+          date: formatDate(currentDate),
+          profitLoss: btcHeld * market.currentPrice - costBasis,
+        });
+      }
+    }
+
+    return points;
+  }, [market, portfolioPurchases]);
 
   const holdingsBySource = useMemo(() => {
     const totals = new Map<DcaPurchase['source'], number>();
@@ -2102,14 +2203,8 @@ export default function DcaExperience() {
     ? marketCapHistory[marketCapHistory.length - 1].timestamp - marketCapHistory[0].timestamp
     : 0;
   const marketHistoryTicks = getMarketHistoryAxisTicks(marketCapHistory);
-  const circulatingSupply = displayMarket?.circulatingSupply;
-  const maxSupply = displayMarket?.maxSupply;
-  const remainingSupply = circulatingSupply != null && maxSupply != null
-    ? Math.max(0, maxSupply - circulatingSupply)
-    : null;
-  const supplyIssuedPercent = circulatingSupply != null && maxSupply != null && maxSupply > 0
-    ? (circulatingSupply / maxSupply) * 100
-    : null;
+  const issuedBtc = marketInsights?.supply.issuedBtc ?? null;
+  const remainingBtc = marketInsights?.supply.remainingBtc ?? null;
   const marketPerformance = useMemo(
     () => calculateMarketPerformance(
       [...historicalPrices, ...(market?.prices ?? [])],
@@ -2125,7 +2220,10 @@ export default function DcaExperience() {
       ...Object.values(marketInsights.supply),
       ...Object.values(marketInsights.onChain),
       ...Object.values(marketInsights.mempool),
-    ].some((value) => typeof value === 'number' && Number.isFinite(value))
+    ].some((value) =>
+      (typeof value === 'number' && Number.isFinite(value)) ||
+      (Array.isArray(value) && value.length > 0),
+    )
     : false;
   const marketCandles = useMemo(() => {
     if (!displayMarket) return [];
@@ -2804,7 +2902,7 @@ export default function DcaExperience() {
                 <Panel><p className="text-sm text-zinc-600">{t.simulator.no_prices}</p></Panel>
               ) : (
                 <>
-                  <div className="grid gap-3 sm:grid-cols-2 xl:grid-cols-4">
+                  <div className="grid gap-3 sm:grid-cols-2 xl:grid-cols-3">
                     <MetricPanel label={t.simulator.metric_contributions} value={formatCurrency(simulation.totalContributions)} />
                     <MetricPanel label={t.simulator.metric_btc} value={formatBtc(simulation.totalBtc)} />
                     <MetricPanel label={t.simulator.metric_avg_price} value={formatCurrency(simulation.averagePrice)} />
@@ -3138,11 +3236,48 @@ export default function DcaExperience() {
           </div>
 
           <div className="grid gap-3 md:grid-cols-2">
-            <Panel>
-              <p className="text-xs font-bold uppercase tracking-[0.14em] text-zinc-500">{t.dca_updates.unrealized_gain_loss}</p>
-              <p className={cn("mt-2 text-2xl font-black", purchaseStats.profitLoss >= 0 ? "text-emerald-600" : "text-red-600")}>
-                {purchaseStats.profitLoss >= 0 ? '+' : ''}{formatCurrency(purchaseStats.profitLoss)}
-              </p>
+            <Panel className="flex items-center justify-between gap-3">
+              <div className="min-w-0 flex-1">
+                <p className="truncate text-[10px] font-bold uppercase tracking-[0.12em] text-zinc-500 sm:text-xs">{t.dca_updates.unrealized_gain_loss}</p>
+                <p className={cn("mt-2 text-2xl font-black tabular-nums", purchaseStats.profitLoss >= 0 ? "text-emerald-600" : "text-red-600")}>
+                  {purchaseStats.profitLoss >= 0 ? '+' : ''}{formatCurrency(purchaseStats.profitLoss)}
+                </p>
+              </div>
+              {unrealizedGainLossHistory.length > 1 && (
+                <div
+                  aria-label={t.dca_updates.unrealized_gain_loss}
+                  className="h-12 w-[42%] min-w-0 shrink-0"
+                  role="img"
+                >
+                  <ResponsiveContainer width="100%" height="100%">
+                    <LineChart data={unrealizedGainLossHistory} margin={{ top: 4, right: 2, left: 2, bottom: 4 }}>
+                      <XAxis dataKey="date" hide />
+                      <YAxis hide domain={['auto', 'auto']} />
+                      <ReferenceLine
+                        y={0}
+                        stroke="#a1a1aa"
+                        strokeDasharray="3 3"
+                        ifOverflow="extendDomain"
+                      />
+                      <Tooltip
+                        labelFormatter={(label) => String(label)}
+                        formatter={(value) => [formatCurrency(Number(value)), t.dca_updates.unrealized_gain_loss]}
+                        cursor={{ stroke: '#a1a1aa', strokeDasharray: '3 3' }}
+                        contentStyle={{ borderRadius: 10, borderColor: '#e4e4e7', fontSize: 11 }}
+                      />
+                      <Line
+                        type="monotone"
+                        dataKey="profitLoss"
+                        stroke={purchaseStats.profitLoss >= 0 ? '#059669' : '#dc2626'}
+                        strokeWidth={2}
+                        dot={false}
+                        activeDot={{ r: 3, stroke: '#fff', strokeWidth: 1 }}
+                        isAnimationActive={false}
+                      />
+                    </LineChart>
+                  </ResponsiveContainer>
+                </div>
+              )}
             </Panel>
             <Panel>
               <p className="text-xs font-bold uppercase tracking-[0.14em] text-zinc-500">{t.dca_updates.cost_basis_lots}</p>
@@ -4107,102 +4242,6 @@ export default function DcaExperience() {
           </Panel>
           {marketDays === 'max' && (
             <Panel>
-              <div className="mb-4">
-                <h3 className="font-semibold text-zinc-900">{t.market.daily_history_title}</h3>
-                <p className="mt-1 text-xs text-zinc-500">
-                  {t.market.daily_history_subtitle
-                    .replace(
-                      '{from}',
-                      historicalPrices[0]
-                        ? formatDate(new Date(historicalPrices[0].timestamp).toISOString())
-                        : '—',
-                    )
-                    .replace(
-                      '{to}',
-                      historicalPrices.length
-                        ? formatDate(new Date(historicalPrices[historicalPrices.length - 1].timestamp).toISOString())
-                        : '—',
-                    )
-                    .replace('{source}', historicalPriceSource || 'Blockchain.com')}
-                </p>
-              </div>
-                {selectedHistoryEventId && (() => {
-                  const selectedEvent = historyEvents.find((event) => event.id === selectedHistoryEventId);
-                  return selectedEvent ? (
-                    <div className="mb-3 rounded-lg border border-orange-200 bg-orange-50 px-4 py-3" role="status">
-                      <p className="text-xs font-semibold uppercase tracking-wide text-orange-800">
-                        {t.market.history_chart_context} · {formatHistoryEventDate(selectedEvent)}
-                      </p>
-                      <p className="mt-1 text-sm font-semibold text-zinc-900">{selectedEvent.title}</p>
-                      <p className="mt-1 text-sm leading-5 text-zinc-700">{selectedEvent.summary}</p>
-                    </div>
-                  ) : null;
-                })()}
-                {historicalPriceError ? (
-                  <MarketError
-                    message={historicalPriceError}
-                    onRetry={() => void loadHistoricalPrices(true)}
-                  />
-                ) : historicalPriceLoading ? (
-                  <LoadingPanel text={t.market.chart_loading} />
-                ) : historicalPrices.length ? (
-                  <div className="h-80 w-full min-w-0 sm:h-96">
-                  <ResponsiveContainer width="100%" height="100%">
-                    <LineChart data={historicalPrices} margin={{ top: 8, right: 16, left: 4, bottom: 0 }}>
-                      <CartesianGrid strokeDasharray="3 3" vertical={false} />
-                      <XAxis
-                        dataKey="timestamp"
-                        type="number"
-                        scale="time"
-                        domain={['dataMin', 'dataMax']}
-                        minTickGap={32}
-                        tickFormatter={(value: number) => formatChartDate(new Date(value).toISOString())}
-                        tick={{ fontSize: 11, fill: '#71717a' }}
-                      />
-                      <YAxis
-                        width={64}
-                        tickFormatter={formatYAxisCurrency}
-                        tick={{ fontSize: 11, fill: '#71717a' }}
-                        domain={['auto', 'auto']}
-                      />
-                      <Tooltip
-                        labelFormatter={(value) =>
-                          new Intl.DateTimeFormat('en', {
-                            dateStyle: 'medium',
-                            timeZone: 'UTC',
-                          }).format(new Date(Number(value)))
-                        }
-                        formatter={(value) => [formatMarketCurrency(Number(value), 'usd'), 'BTC/USD']}
-                      />
-                      {selectedHistoryEventId && (() => {
-                        const selectedEvent = historyEvents.find((event) => event.id === selectedHistoryEventId);
-                        if (!selectedEvent) return null;
-                        const range = getHistoryEventChartRange(selectedEvent);
-                        const color = bitcoinHistoryCategoryStyles[selectedEvent.category].marker;
-                        return selectedEvent.date_precision === 'day' ? (
-                          <ReferenceLine x={range.start} stroke={color} strokeDasharray="4 3" />
-                        ) : (
-                          <ReferenceArea
-                            x1={range.start}
-                            x2={range.end}
-                            fill={color}
-                            fillOpacity={0.1}
-                          />
-                        );
-                      })()}
-                      <Line
-                        type="linear"
-                        dataKey="price"
-                        stroke="#f97602"
-                        strokeWidth={1.5}
-                        dot={false}
-                        activeDot={{ r: 4 }}
-                        isAnimationActive={false}
-                      />
-                    </LineChart>
-                  </ResponsiveContainer>
-                  </div>
-                ) : <p className="py-12 text-center text-sm text-zinc-500">{t.market.chart_no_data}</p>}
               <BitcoinHistoryTimeline
                 events={historyEvents}
                 loading={historyEventsLoading}
@@ -4223,7 +4262,7 @@ export default function DcaExperience() {
                 {t.market.overview_title}
               </h3>
             </div>
-            <div className="grid gap-3 sm:grid-cols-2 xl:grid-cols-4">
+            <div className="grid gap-3 sm:grid-cols-2 xl:grid-cols-3">
               <MetricPanel
                 label={t.market.stat_market_cap}
                 value={formatMarketCompact(displayMarket?.marketCap ?? null, marketCurrency)}
@@ -4235,55 +4274,13 @@ export default function DcaExperience() {
                 className="border-t-2 border-t-slate-300"
               />
               <MetricPanel
-                label={t.market.stat_circulating_supply}
-                value={circulatingSupply == null ? '—' : `${circulatingSupply.toLocaleString('en-US', { maximumFractionDigits: 8 })} BTC`}
-                className="border-t-2 border-t-orange-200"
-              />
-              <MetricPanel
-                label={t.market.stat_max_supply}
-                value={maxSupply == null ? '—' : `${maxSupply.toLocaleString('en-US', { maximumFractionDigits: 8 })} BTC`}
-                className="border-t-2 border-t-zinc-300"
-                detail={supplyIssuedPercent != null
-                  ? t.market.stat_supply_issued.replace(
-                      '{percent}',
-                      `${supplyIssuedPercent.toLocaleString('en-US', { maximumFractionDigits: 8 })}%`,
-                    )
-                  : undefined}
-              />
-              <MetricPanel
                 label={t.market.stat_dominance}
                 value={displayMarket?.marketCapDominance == null ? '—' : `${displayMarket.marketCapDominance.toFixed(2)}%`}
                 className="border-t-2 border-t-amber-300"
               />
-              <MetricPanel
-                label={t.market.stat_ath}
-                value={formatMarketCurrency(displayMarket?.allTimeHigh ?? null, marketCurrency)}
-                detail={displayMarket?.allTimeHighDate ? formatDate(displayMarket.allTimeHighDate) : undefined}
-                className="border-t-2 border-t-slate-300"
-              />
-              <MetricPanel
-                label={t.market.stat_from_ath}
-                value={displayMarket?.allTimeHigh && displayMarket.currentPrice
-                  ? `${(((displayMarket.currentPrice - displayMarket.allTimeHigh) / displayMarket.allTimeHigh) * 100).toFixed(2)}%`
-                  : '—'}
-                valueClassName={displayMarket?.allTimeHigh && displayMarket.currentPrice
-                  ? displayMarket.currentPrice < displayMarket.allTimeHigh
-                    ? 'text-rose-600'
-                    : displayMarket.currentPrice > displayMarket.allTimeHigh
-                      ? 'text-emerald-600'
-                      : 'text-zinc-900'
-                  : 'text-zinc-900'}
-                className={displayMarket?.allTimeHigh && displayMarket.currentPrice
-                  ? displayMarket.currentPrice < displayMarket.allTimeHigh
-                    ? 'border-t-2 border-t-rose-300'
-                    : displayMarket.currentPrice > displayMarket.allTimeHigh
-                      ? 'border-t-2 border-t-emerald-300'
-                      : 'border-t-2 border-t-zinc-300'
-                  : 'border-t-2 border-t-zinc-300'}
-              />
             </div>
-            <div className="grid gap-4 lg:grid-cols-2 xl:grid-cols-3">
-              <Panel className="overflow-hidden border-zinc-200/80 border-t-2 border-t-orange-400 bg-white p-4 shadow-sm transition-all duration-200 hover:-translate-y-0.5 hover:shadow-lg sm:p-5 xl:col-span-2">
+            <div className="grid gap-4 lg:grid-cols-2">
+              <Panel className="overflow-hidden border-zinc-200/80 border-t-2 border-t-orange-400 bg-white p-4 shadow-sm transition-all duration-200 hover:-translate-y-0.5 hover:shadow-lg sm:p-5">
                 <div className="mb-2 flex items-center gap-3">
                   <span className="flex h-9 w-9 shrink-0 items-center justify-center rounded-xl bg-orange-50 text-[#f97602]">
                     <Activity className="h-4 w-4" aria-hidden="true" />
@@ -4413,115 +4410,6 @@ export default function DcaExperience() {
                 ) : <p className="py-12 text-center text-sm text-zinc-500">{t.market.chart_no_data}</p>}
               </Panel>
 
-              <Panel className="overflow-hidden border-zinc-200/80 border-t-2 border-t-orange-200 bg-white p-4 shadow-sm transition-all duration-200 hover:-translate-y-0.5 hover:shadow-lg sm:p-5">
-                <div className="mb-2 flex items-center gap-3">
-                  <span className="flex h-9 w-9 shrink-0 items-center justify-center rounded-xl bg-orange-50 text-[#f97602]">
-                    <Gauge className="h-4 w-4" aria-hidden="true" />
-                  </span>
-                  <h4 className="font-semibold tracking-tight text-zinc-900">{t.market.chart_supply_title}</h4>
-                </div>
-                {circulatingSupply != null &&
-                remainingSupply != null &&
-                supplyIssuedPercent != null &&
-                maxSupply != null &&
-                circulatingSupply >= 0 &&
-                maxSupply >= circulatingSupply ? (
-                  <div className="mt-4 grid min-h-52 items-center gap-3 sm:grid-cols-[minmax(150px,0.9fr)_1.1fr]">
-                    <div className="relative mx-auto h-52 w-full max-w-[220px]">
-                      <ResponsiveContainer width="100%" height="100%">
-                        <PieChart>
-                          <Pie
-                            data={[
-                              { name: t.market.supply_circulating, value: circulatingSupply },
-                              { name: t.market.supply_remaining, value: remainingSupply },
-                            ]}
-                            dataKey="value"
-                            nameKey="name"
-                            cx="50%"
-                            cy="50%"
-                            innerRadius="70%"
-                            outerRadius="88%"
-                            startAngle={90}
-                            endAngle={-270}
-                            paddingAngle={1}
-                            stroke="none"
-                            isAnimationActive={false}
-                            aria-label={t.market.chart_supply_title}
-                          >
-                            <Cell fill="#f97602" />
-                            <Cell fill="#dbe1e8" />
-                          </Pie>
-                          <Tooltip
-                            formatter={(value, name) => [
-                              `${Number(value).toLocaleString('en-US', { maximumFractionDigits: 8 })} BTC`,
-                              name,
-                            ]}
-                            contentStyle={{ borderRadius: 12, borderColor: '#e4e4e7', boxShadow: '0 8px 24px rgba(24,24,27,0.08)' }}
-                          />
-                        </PieChart>
-                      </ResponsiveContainer>
-                      <div className="pointer-events-none absolute inset-0 flex flex-col items-center justify-center">
-                        <span className="text-base font-bold tracking-tight text-zinc-900 tabular-nums sm:text-lg">
-                          {supplyIssuedPercent.toLocaleString('en-US', { maximumFractionDigits: 8 })}%
-                        </span>
-                        <span className="mt-1 text-[10px] font-semibold uppercase tracking-[0.12em] text-zinc-400">
-                          {t.market.supply_issued_short}
-                        </span>
-                      </div>
-                    </div>
-                    <div className="grid gap-2">
-                      <div className="rounded-xl border border-zinc-200/80 bg-white/90 p-3.5 shadow-xs">
-                        <div className="flex items-center gap-2 text-xs font-medium text-zinc-500">
-                          <span className="h-2.5 w-2.5 shrink-0 rounded-sm bg-orange-500" aria-hidden="true" />
-                          {t.market.supply_circulating}
-                        </div>
-                        <p className="mt-2 break-words text-sm font-bold tabular-nums text-zinc-900 sm:text-base">
-                          {circulatingSupply.toLocaleString('en-US', { maximumFractionDigits: 8 })} BTC
-                        </p>
-                      </div>
-                      <div className="rounded-xl border border-zinc-200/80 bg-white/90 p-3.5 shadow-xs">
-                        <div className="flex items-center gap-2 text-xs font-medium text-zinc-500">
-                          <span className="h-2.5 w-2.5 shrink-0 rounded-sm bg-slate-300" aria-hidden="true" />
-                          {t.market.supply_remaining}
-                        </div>
-                        <p className="mt-2 break-words text-sm font-bold tabular-nums text-zinc-900 sm:text-base">
-                          {remainingSupply.toLocaleString('en-US', { maximumFractionDigits: 8 })} BTC
-                        </p>
-                      </div>
-                    </div>
-                  </div>
-                ) : marketLoading ? (
-                  <p className="py-12 text-center text-sm text-zinc-500" role="status">{t.market.chart_loading}</p>
-                ) : <p className="py-12 text-center text-sm text-zinc-500">{t.market.chart_no_data}</p>}
-              </Panel>
-
-              <Panel className="overflow-hidden border-zinc-200/80 border-t-2 border-t-slate-300 bg-white p-4 shadow-sm transition-all duration-200 hover:-translate-y-0.5 hover:shadow-lg sm:p-5 xl:col-span-2">
-                <div className="mb-2 flex items-center gap-3">
-                  <span className="flex h-9 w-9 shrink-0 items-center justify-center rounded-xl bg-slate-100 text-slate-600">
-                    <Coins className="h-4 w-4" aria-hidden="true" />
-                  </span>
-                  <h4 className="font-semibold tracking-tight text-zinc-900">{t.market.chart_subsidy_title}</h4>
-                </div>
-                <div className="mt-2 h-64 w-full min-w-0">
-                  <ResponsiveContainer width="100%" height="100%">
-                    <BarChart data={BITCOIN_SUBSIDY_BY_ERA} margin={{ top: 12, right: 12, left: 0, bottom: 4 }}>
-                      <CartesianGrid stroke="#e4e4e7" strokeDasharray="3 4" vertical={false} />
-                      <XAxis dataKey="era" tick={{ fontSize: 11, fill: '#71717a' }} tickLine={false} axisLine={false} tickMargin={10} />
-                      <YAxis tickFormatter={(value: number) => `${value} BTC`} tick={{ fontSize: 10, fill: '#71717a' }} tickLine={false} axisLine={false} width={48} />
-                      <Tooltip
-                        formatter={(value) => [`${value} BTC`, t.market.halving_subsidy]}
-                        cursor={{ fill: '#f4f4f5', opacity: 0.6 }}
-                        contentStyle={{ borderRadius: 12, borderColor: '#e4e4e7', boxShadow: '0 8px 24px rgba(24,24,27,0.08)' }}
-                      />
-                      <Bar dataKey="subsidy" radius={[5, 5, 0, 0]} maxBarSize={56}>
-                        {BITCOIN_SUBSIDY_BY_ERA.map((era) => (
-                          <Cell key={era.era} fill={era.era === '2024' ? '#f97602' : '#94a3b8'} />
-                        ))}
-                      </Bar>
-                    </BarChart>
-                  </ResponsiveContainer>
-                </div>
-              </Panel>
             </div>
           <Panel className="relative overflow-hidden border border-zinc-200/80 border-t-2 border-t-orange-500 bg-white p-5 text-zinc-900 shadow-sm transition-shadow duration-200 hover:shadow-lg sm:p-7">
             <div className="pointer-events-none absolute -right-10 -top-20 h-56 w-56 rounded-full bg-orange-100/70 blur-3xl" aria-hidden="true" />
@@ -4669,47 +4557,70 @@ export default function DcaExperience() {
             <Panel><p className="text-sm text-zinc-500">{t.market.insights_loading}</p></Panel>
           )}
 
-          <Panel>
-            <div className="mb-3">
-              <h3 className="font-semibold text-zinc-900">{t.market.network_title}</h3>
+          <section aria-labelledby="market-network-heading" className="space-y-3">
+            <div className="flex items-center gap-3">
+              <span className="flex h-10 w-10 shrink-0 items-center justify-center rounded-xl border border-blue-100 bg-blue-50 text-blue-700">
+                <Activity className="h-5 w-5" aria-hidden="true" />
+              </span>
+              <h3 id="market-network-heading" className="text-xl font-bold tracking-tight text-zinc-900 sm:text-2xl">
+                {t.market.network_title}
+              </h3>
             </div>
-            <div className="grid gap-3 sm:grid-cols-2 lg:grid-cols-3">
+            <div className="grid gap-3 sm:grid-cols-2">
               <MetricPanel
-                label={t.market.network_difficulty}
-                value={marketInsights?.network.difficulty == null
-                  ? '—'
-                  : new Intl.NumberFormat('en-US', { notation: 'compact', maximumFractionDigits: 2 }).format(marketInsights.network.difficulty)}
+                label={t.market.network_height}
+                value={formatMarketNumber(marketInsights?.network.blockHeight ?? null, 0)}
+                className="border-t-2 border-t-blue-300"
               />
-              <MetricPanel label={t.market.network_height} value={formatMarketNumber(marketInsights?.network.blockHeight ?? null, 0)} />
               <MetricPanel
                 label={t.market.network_block_time}
                 value={marketInsights?.network.averageBlockTimeMinutes == null
                   ? '—'
                   : `${marketInsights.network.averageBlockTimeMinutes.toFixed(2)} min`}
+                className="border-t-2 border-t-teal-300"
               />
             </div>
-          </Panel>
-
-          <Panel>
-            <div className="mb-3">
-              <h3 className="font-semibold text-zinc-900">{t.market.supply_title}</h3>
+            <MetricTrendChart
+              title={t.market.network_difficulty}
+              points={marketInsights?.network.difficultyHistory ?? []}
+              color="#2563eb"
+              formatValue={(value) => new Intl.NumberFormat('en-US', { notation: 'compact', maximumFractionDigits: 2 }).format(value)}
+              emptyMessage={t.market.insights_no_history}
+            />
+          </section>
+          <BitcoinSupplyCharts
+            issuedBtc={issuedBtc}
+            remainingBtc={remainingBtc}
+            loading={marketInsightsLoading}
+            labels={{
+              title: t.market.supply_title,
+              supplyTitle: t.market.chart_supply_title,
+              subsidyTitle: t.market.chart_subsidy_title,
+              issued: t.market.supply_issued,
+              remaining: t.market.supply_remaining,
+              issuedShort: t.market.supply_issued_short,
+              subsidy: t.market.halving_subsidy,
+              loading: t.market.insights_loading,
+              noData: t.market.insights_no_history,
+            }}
+          />
+          <section aria-labelledby="market-mining-heading" className="space-y-3">
+            <div className="flex items-center gap-3">
+              <span className="flex h-10 w-10 shrink-0 items-center justify-center rounded-xl border border-orange-100 bg-orange-50 text-[#f97602]">
+                <Coins className="h-5 w-5" aria-hidden="true" />
+              </span>
+              <h3 id="market-mining-heading" className="text-xl font-bold tracking-tight text-zinc-900 sm:text-2xl">
+                {t.market.mining_title}
+              </h3>
             </div>
-            <div className="grid gap-3 sm:grid-cols-2 lg:grid-cols-3">
-              <MetricPanel label={t.market.supply_issued} value={marketInsights?.supply.issuedBtc == null ? '—' : formatBtc(marketInsights.supply.issuedBtc)} />
-              <MetricPanel label={t.market.supply_remaining} value={marketInsights?.supply.remainingBtc == null ? '—' : formatBtc(marketInsights.supply.remainingBtc)} />
-            </div>
-          </Panel>
-
-          <Panel>
-            <div className="mb-3">
-              <h3 className="font-semibold text-zinc-900">{t.market.mining_title}</h3>
-            </div>
-            <div className="grid gap-3 sm:grid-cols-2 lg:grid-cols-3">
-              <MetricPanel label={t.market.mining_subsidy} value={marketInsights?.mining.blockSubsidy == null ? '—' : formatBtc(marketInsights.mining.blockSubsidy)} />
-              <MetricPanel
-                label={t.market.mining_fees}
-                value={marketInsights?.mining.transactionFeesLatestDayBtc == null ? '—' : formatBtc(marketInsights.mining.transactionFeesLatestDayBtc)}
-              />
+            <MetricTrendChart
+              title={t.market.mining_fees}
+              points={marketInsights?.mining.transactionFeesHistory ?? []}
+              color="#f97602"
+              formatValue={(value) => `${value.toLocaleString('en-US', { maximumFractionDigits: 8 })} BTC`}
+              emptyMessage={t.market.insights_no_history}
+            />
+            <div className="grid gap-3 sm:grid-cols-3">
               <MetricPanel
                 label={t.market.mining_block_size}
                 value={marketInsights?.mining.latestBlockSizeBytes == null
@@ -4727,13 +4638,13 @@ export default function DcaExperience() {
                 value={formatMarketNumber(marketInsights?.mining.latestBlockTransactionCount ?? null, 0)}
               />
             </div>
-          </Panel>
+          </section>
 
           <Panel>
             <div className="mb-3">
               <h3 className="font-semibold text-zinc-900">{t.market.mempool_title}</h3>
             </div>
-            <div className="grid gap-3 sm:grid-cols-2 lg:grid-cols-3">
+            <div className="grid gap-3 sm:grid-cols-2">
               <MetricPanel label={t.market.mempool_transactions} value={formatMarketNumber(marketInsights?.mempool.transactionCount ?? null, 0)} />
               <MetricPanel
                 label={t.market.mempool_size}
@@ -4744,15 +4655,32 @@ export default function DcaExperience() {
             </div>
           </Panel>
 
-          <Panel>
-            <div className="mb-3">
-              <h3 className="font-semibold text-zinc-900">{t.market.onchain_title}</h3>
+          <section aria-labelledby="market-onchain-heading" className="space-y-3">
+            <div className="flex items-center gap-3">
+              <span className="flex h-10 w-10 shrink-0 items-center justify-center rounded-xl border border-teal-100 bg-teal-50 text-teal-700">
+                <BarChart3 className="h-5 w-5" aria-hidden="true" />
+              </span>
+              <h3 id="market-onchain-heading" className="text-xl font-bold tracking-tight text-zinc-900 sm:text-2xl">
+                {t.market.onchain_title}
+              </h3>
             </div>
-            <div className="grid gap-3 sm:grid-cols-2 lg:grid-cols-3">
-              <MetricPanel label={t.market.network_transactions_day} value={formatMarketNumber(marketInsights?.onChain.transactionsPerDay ?? null, 0)} />
-              <MetricPanel label={t.market.network_active_addresses} value={formatMarketNumber(marketInsights?.onChain.activeAddresses ?? null, 0)} />
+            <div className="grid gap-4 lg:grid-cols-2">
+              <MetricTrendChart
+                title={t.market.network_transactions_day}
+                points={marketInsights?.onChain.transactionsHistory ?? []}
+                color="#f97602"
+                formatValue={(value) => formatMarketNumber(value, 0)}
+                emptyMessage={t.market.insights_no_history}
+              />
+              <MetricTrendChart
+                title={t.market.network_active_addresses}
+                points={marketInsights?.onChain.activeAddressesHistory ?? []}
+                color="#7c3aed"
+                formatValue={(value) => formatMarketNumber(value, 0)}
+                emptyMessage={t.market.insights_no_history}
+              />
             </div>
-          </Panel>
+          </section>
 
           </section>
         </div>

@@ -7,7 +7,6 @@ const COINGECKO_API = 'https://api.coingecko.com/api/v3';
 const BLOCKCHAIN_API = 'https://blockchain.info';
 const HALVING_INTERVAL = 210_000;
 // Bitcoin's subsidy is rounded down to whole satoshis at each halving.
-const BITCOIN_MAX_SUPPLY = 20_999_999.9769;
 const HISTORICAL_HALVING_DATES: Record<number, string> = {
   1: '2012-11-28',
   2: '2016-07-09',
@@ -141,7 +140,6 @@ export async function GET(request: NextRequest) {
       low_24h: number | null;
       market_cap: number | null;
       total_volume: number | null;
-      circulating_supply: number | null;
       ath: number | null;
       ath_date: string | null;
       atl: number | null;
@@ -209,8 +207,6 @@ export async function GET(request: NextRequest) {
         low24h: bitcoin.low_24h,
         marketCap: bitcoin.market_cap,
         tradingVolume24h: bitcoin.total_volume,
-        circulatingSupply: bitcoin.circulating_supply,
-        maxSupply: BITCOIN_MAX_SUPPLY,
         marketCapDominance:
           typeof marketCapDominance === 'number' && Number.isFinite(marketCapDominance)
             ? marketCapDominance

@@ -5,6 +5,11 @@ const BLOCKCHAIN_API = 'https://api.blockchain.info';
 const MEMPOOL_API = 'https://mempool.space/api';
 const MAX_SUPPLY_BTC = 20_999_999.9769;
 
+interface ChartPoint {
+  timestamp: number;
+  value: number;
+}
+
 function asRecord(value: unknown): Record<string, unknown> | null {
   return value !== null && typeof value === 'object' && !Array.isArray(value)
     ? value as Record<string, unknown>
@@ -56,63 +61,73 @@ async function fetchOptionalText(url: string, label: string): Promise<number | n
   }
 }
 
-function latestChartValue(value: unknown): number | null {
+function chartPoints(value: unknown): ChartPoint[] {
   const record = asRecord(value);
-  if (!record || !Array.isArray(record.values)) return null;
-  for (let index = record.values.length - 1; index >= 0; index -= 1) {
-    const point = asRecord(record.values[index]);
-    const number = finiteNumber(point?.y);
-    if (number != null && number >= 0) return number;
-  }
-  return null;
+  if (!record || !Array.isArray(record.values)) return [];
+  return record.values
+    .map((value): ChartPoint | null => {
+      const point = asRecord(value);
+      const timestampSeconds = finiteNumber(point?.x);
+      const number = finiteNumber(point?.y);
+      const timestamp = timestampSeconds == null ? NaN : timestampSeconds * 1000;
+      return number == null || number < 0 || !Number.isSafeInteger(timestamp)
+        ? null
+        : { timestamp, value: number };
+    })
+    .filter((point): point is ChartPoint => point !== null)
+    .sort((left, right) => left.timestamp - right.timestamp);
+}
+
+function averageBlockIntervalMinutes(value: unknown): number | null {
+  if (!Array.isArray(value)) return null;
+  const timestamps = value
+    .map((item) => finiteNumber(asRecord(item)?.timestamp))
+    .filter((timestamp): timestamp is number =>
+      timestamp != null && Number.isSafeInteger(timestamp) && timestamp >= 0,
+    )
+    .sort((left, right) => left - right);
+  const intervals = timestamps.slice(1)
+    .map((timestamp, index) => timestamp - timestamps[index])
+    .filter((seconds) => seconds > 0);
+  return intervals.length
+    ? intervals.reduce((total, seconds) => total + seconds, 0) / intervals.length / 60
+    : null;
 }
 
 export async function GET() {
   const [
-    blockchainStatsValue,
     blockHeight,
     transactionsValue,
     activeAddressesValue,
     transactionFeesValue,
     difficultyChartValue,
-    blockTimeChartValue,
     mempoolValue,
     blocksValue,
   ] = await Promise.all([
-    fetchOptionalJson(`${BLOCKCHAIN_API}/stats?format=json&cors=true`, 'Bitcoin network statistics'),
     fetchOptionalText(`${BLOCKCHAIN_API}/q/getblockcount?cors=true`, 'Bitcoin block-height'),
     fetchOptionalJson(`${BLOCKCHAIN_API}/charts/n-transactions?timespan=30days&format=json&cors=true`, 'Daily transaction count'),
     fetchOptionalJson(`${BLOCKCHAIN_API}/charts/n-unique-addresses?timespan=30days&format=json&cors=true`, 'Active-address count'),
     fetchOptionalJson(`${BLOCKCHAIN_API}/charts/transaction-fees?timespan=30days&format=json&cors=true`, 'Daily transaction fees'),
     fetchOptionalJson(`${BLOCKCHAIN_API}/charts/difficulty?timespan=30days&format=json&cors=true`, 'Historical mining difficulty'),
-    fetchOptionalJson(`${BLOCKCHAIN_API}/charts/avg-block-time?timespan=30days&format=json&cors=true`, 'Average block time'),
     fetchOptionalJson(`${MEMPOOL_API}/mempool`, 'Bitcoin mempool'),
     fetchOptionalJson(`${MEMPOOL_API}/blocks`, 'Recent Bitcoin blocks'),
   ]);
 
-  const blockchainStats = asRecord(blockchainStatsValue);
   const mempool = asRecord(mempoolValue);
   const latestBlock = Array.isArray(blocksValue) ? asRecord(blocksValue[0]) : null;
-  const txPerDay = latestChartValue(transactionsValue);
-  const activeAddresses = latestChartValue(activeAddressesValue);
-  const latestDailyFeesBtc = latestChartValue(transactionFeesValue);
   const supply = blockHeight == null ? null : getBitcoinSupplyAtHeight(blockHeight);
   const issuedBtc = supply?.issuedBtc ?? null;
   const remainingBtc = issuedBtc == null ? null : Math.max(0, MAX_SUPPLY_BTC - issuedBtc);
-  const blockSubsidy = supply?.currentSubsidyBtc ?? null;
 
   return NextResponse.json(
     {
       network: {
         blockHeight,
-        difficulty: finiteNumber(blockchainStats?.difficulty) ??
-          latestChartValue(difficultyChartValue),
-        averageBlockTimeMinutes: latestChartValue(blockTimeChartValue) ??
-          finiteNumber(blockchainStats?.minutes_between_blocks),
+        averageBlockTimeMinutes: averageBlockIntervalMinutes(blocksValue),
+        difficultyHistory: chartPoints(difficultyChartValue),
       },
       mining: {
-        blockSubsidy,
-        transactionFeesLatestDayBtc: latestDailyFeesBtc,
+        transactionFeesHistory: chartPoints(transactionFeesValue),
         latestBlockSizeBytes: finiteNumber(latestBlock?.size),
         latestBlockWeight: finiteNumber(latestBlock?.weight),
         latestBlockTransactionCount: finiteNumber(latestBlock?.tx_count),
@@ -122,8 +137,8 @@ export async function GET() {
         remainingBtc,
       },
       onChain: {
-        transactionsPerDay: txPerDay,
-        activeAddresses: activeAddresses == null ? null : Math.round(activeAddresses),
+        transactionsHistory: chartPoints(transactionsValue),
+        activeAddressesHistory: chartPoints(activeAddressesValue),
       },
       mempool: {
         transactionCount: finiteNumber(mempool?.count),

@@ -141,7 +141,7 @@ export function BitcoinHistoryTimeline({
 
   const selectedEvent = events.find((event) => event.id === selectedEventId) ?? null;
   return (
-    <section aria-labelledby="bitcoin-history-timeline-heading" className="mt-7 border-t border-zinc-200 pt-6">
+    <section aria-labelledby="bitcoin-history-timeline-heading">
       <header className="max-w-3xl">
         <h4 id="bitcoin-history-timeline-heading" className="text-lg font-semibold text-zinc-900">
           {labels.history_timeline_title}
