@@ -27,6 +27,7 @@ import {
   importRawPrivateKey,
   deriveAccountIdFromPrivateKey,
   signChallenge,
+  isAccountKeyBackup,
   type GeneratedAccountBundle,
   type AccountKeyBackup,
 } from '@/lib/cryptoAuth';
@@ -224,8 +225,19 @@ export function CryptoAuthModal({
     reader.onload = (event) => {
       try {
         const text = event.target?.result as string;
-        const parsed = JSON.parse(text);
-        if ((parsed.format !== 'pba-dca-encrypted-key' && parsed.format !== 'pba-key-backup') || !parsed.accountId) {
+        const parsed: unknown = JSON.parse(text);
+        if (
+          typeof parsed === 'object' &&
+          parsed !== null &&
+          !Array.isArray(parsed) &&
+          'format' in parsed &&
+          parsed.format === 'pba-dca-encrypted-key'
+        ) {
+          throw new Error(
+            'This backup is password-encrypted and cannot be used with this sign-in method. Select the unencrypted PBA account backup created during account setup.',
+          );
+        }
+        if (!isAccountKeyBackup(parsed)) {
           throw new Error('Unrecognized backup format. Please select a valid PBA account JSON file.');
         }
         setUploadedBackup(parsed);

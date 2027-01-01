@@ -20,8 +20,6 @@ import {
   BookOpen,
   Calculator,
   CalendarDays,
-  ChevronLeft,
-  ChevronRight,
   Bell,
   Check,
   CircleAlert,
@@ -32,18 +30,13 @@ import {
   LogOut,
   Gauge,
   LockKeyhole,
-  Maximize2,
-  Minimize2,
   Pencil,
   Play,
   Plus,
   RefreshCw,
-  RotateCcw,
   ShieldCheck,
   Trash2,
   Wallet,
-  ZoomIn,
-  ZoomOut,
 } from 'lucide-react';
 import { CryptoAuthModal } from '@/components/dca/CryptoAuthModal';
 import { LinkCryptoKeyModal } from '@/components/dca/LinkCryptoKeyModal';
@@ -379,6 +372,24 @@ function getTradingViewChartUrl(
   return `https://www.tradingview.com/widgetembed/?${parameters.toString()}`;
 }
 
+function summarizeMarketCandles(candles: MarketCandle[], customRange: boolean) {
+  if (!candles.length) return null;
+
+  const first = candles[0];
+  const latest = candles[candles.length - 1];
+  const startPrice = customRange ? first.close : first.open;
+  if (!Number.isFinite(startPrice) || startPrice <= 0) return null;
+
+  return {
+    startPrice,
+    high: Math.max(...candles.map((candle) => candle.high)),
+    low: Math.min(...candles.map((candle) => candle.low)),
+    periodChange: ((latest.close - startPrice) / startPrice) * 100,
+    firstTimestamp: first.timestamp,
+    latest,
+  };
+}
+
 function formatCurrency(value: number, maximumFractionDigits = 2) {
   return new Intl.NumberFormat('en-US', {
     style: 'currency',
@@ -444,469 +455,6 @@ function isPricePoint(value: unknown): value is PricePoint {
     typeof point.price === 'number' &&
     Number.isFinite(point.price) &&
     point.price > 0
-  );
-}
-
-function CandleChart({
-  data,
-  currentPrice,
-  currentPriceUpdatedAt,
-  currency,
-  customRange,
-}: {
-  data: MarketCandle[];
-  currentPrice: number | null;
-  currentPriceUpdatedAt: string;
-  currency: string;
-  customRange: boolean;
-}) {
-  const width = 1000;
-  const height = 340;
-  const left = 116;
-  const right = 24;
-  const top = 16;
-  const bottom = 32;
-  const plotWidth = width - left - right;
-  const plotHeight = height - top - bottom;
-
-  const validCurrentPrice = currentPrice !== null && Number.isFinite(currentPrice) && currentPrice > 0
-    ? currentPrice : null;
-
-  const [zoomLevel, setZoomLevel] = useState(1);
-  const [panStart, setPanStart] = useState(0);
-  const dragOrigin = useRef<{ clientX: number; start: number } | null>(null);
-  const viewSize = Math.max(2, Math.ceil(data.length / zoomLevel));
-  const maxPanStart = Math.max(0, data.length - viewSize);
-  const safePanStart = Math.min(panStart, maxPanStart);
-  const viewData = data.slice(safePanStart, safePanStart + viewSize);
-  const viewLow = Math.min(...viewData.map((c) => c.low));
-  const viewHigh = Math.max(...viewData.map((c) => c.high));
-  const viewRange = viewHigh - viewLow || viewHigh * 0.02 || 1;
-  const minViewPrice = viewLow - viewRange * 0.06;
-  const maxViewPrice = viewHigh + viewRange * 0.06;
-  const yForPrice = (price: number) =>
-    top + ((maxViewPrice - price) / (maxViewPrice - minViewPrice)) * plotHeight;
-  const candleStep  = plotWidth / viewData.length;
-  const candleWidth = Math.max(2, Math.min(10, candleStep * 0.64));
-  const tickCount   = Math.min(5, viewData.length);
-
-  const [hoveredIndex, setHoveredIndex] = useState<number | null>(null);
-  const [isFullscreen, setIsFullscreen]  = useState(false);
-  const containerRef = useRef<HTMLDivElement>(null);
-
-  /* sync state with the browser fullscreen API */
-  useEffect(() => {
-    const onFsChange = () => setIsFullscreen(!!document.fullscreenElement);
-    document.addEventListener('fullscreenchange', onFsChange);
-    return () => document.removeEventListener('fullscreenchange', onFsChange);
-  }, []);
-
-  const toggleFullscreen = () => {
-    if (!isFullscreen) {
-      containerRef.current?.requestFullscreen?.();
-    } else {
-      document.exitFullscreen?.();
-    }
-  };
-
-  const resetView = () => {
-    setHoveredIndex(null);
-    setZoomLevel(1);
-    setPanStart(0);
-  };
-
-  const zoomBy = (factor: number) => {
-    const nextZoom = Math.max(1, Math.min(20, zoomLevel * factor));
-    const nextSize = Math.max(2, Math.ceil(data.length / nextZoom));
-    const center = safePanStart + viewData.length / 2;
-    setZoomLevel(nextZoom);
-    setPanStart(Math.max(0, Math.min(data.length - nextSize, Math.round(center - nextSize / 2))));
-  };
-
-  const panBy = (fraction: number) => {
-    setPanStart(Math.max(0, Math.min(maxPanStart, safePanStart + Math.round(viewSize * fraction))));
-    setHoveredIndex(null);
-  };
-
-  const activeIndex    = hoveredIndex === null ? null : Math.min(hoveredIndex, viewData.length - 1);
-  const selectedCandle = viewData[activeIndex ?? viewData.length - 1];
-  const isBullish = selectedCandle.close >= selectedCandle.open;
-
-  const selectedDate = new Intl.DateTimeFormat('en', {
-    month: 'short',
-    day: 'numeric',
-    year: 'numeric',
-    hour: '2-digit',
-    minute: '2-digit',
-    timeZone: 'UTC',
-    timeZoneName: 'short',
-  }).format(selectedCandle.timestamp);
-
-  const axisCurrency = new Intl.NumberFormat('en-US', {
-    style: 'currency', currency: currency.toUpperCase(), notation: 'compact', maximumFractionDigits: 1,
-  });
-
-  const firstOpen    = customRange ? data[0]?.close ?? 0 : data[0]?.open ?? 0;
-  const lastClose    = data[data.length - 1]?.close ?? 0;
-  const periodChange = firstOpen > 0 ? ((lastClose - firstOpen) / firstOpen) * 100 : 0;
-  const isPeriodUp   = lastClose >= firstOpen;
-
-  const lastCandle  = viewData[viewData.length - 1];
-  const lastCandleX = left + (viewData.length - 0.5) * candleStep;
-  const previousCandle = data[data.length - 2];
-  const candleInterval = previousCandle && lastCandle
-    ? lastCandle.timestamp - previousCandle.timestamp
-    : 0;
-  const currentQuoteTimestamp = Date.parse(currentPriceUpdatedAt);
-  const liveCandleActive = candleInterval > 0 &&
-    Number.isFinite(currentQuoteTimestamp) &&
-    currentQuoteTimestamp >= (data[data.length - 1]?.timestamp ?? Infinity) &&
-    currentQuoteTimestamp < (data[data.length - 1]?.timestamp ?? -Infinity) + candleInterval;
-  const latestDataVisible = safePanStart + viewData.length === data.length;
-  const spotMarkerX = liveCandleActive ? lastCandleX : width - right - 6;
-  const priceY = validCurrentPrice !== null &&
-    validCurrentPrice >= minViewPrice &&
-    validCurrentPrice <= maxViewPrice
-    ? yForPrice(validCurrentPrice)
-    : null;
-
-  /* hover crosshair */
-  const hoverX      = activeIndex !== null ? left + (activeIndex + 0.5) * candleStep : null;
-  const hoverCloseY = activeIndex !== null ? yForPrice(viewData[activeIndex].close) : null;
-
-  /* floating tooltip: flip to left half when cursor is in right half */
-  const tooltipW = 148;
-  const tooltipH = 90;
-  const tooltipOnRight = activeIndex !== null && activeIndex < viewData.length / 2;
-  const tooltipX = hoverX !== null
-    ? (tooltipOnRight ? hoverX + 14 : hoverX - tooltipW - 14)
-    : 0;
-  const tooltipY = hoverCloseY !== null
-    ? Math.max(top + 2, Math.min(top + plotHeight - tooltipH - 2, hoverCloseY - tooltipH / 2))
-    : 0;
-
-  return (
-    <div
-      ref={containerRef}
-      className={cn(
-        'transition-all',
-        isFullscreen && 'bg-white p-6 overflow-auto flex flex-col gap-4',
-      )}
-    >
-      {/* ── Toolbar ── */}
-      <div className="mb-2 flex flex-wrap items-center justify-between gap-2">
-        {/* Period performance badge */}
-        <div className="flex flex-wrap items-center gap-x-3 gap-y-1 text-xs">
-          <span className={cn('font-bold flex items-center gap-1', isPeriodUp ? 'text-emerald-600' : 'text-rose-600')}>
-            {isPeriodUp ? <ArrowUpRight className="h-3.5 w-3.5" /> : <ArrowDownRight className="h-3.5 w-3.5" />}
-            {isPeriodUp ? '+' : ''}{periodChange.toFixed(2)}% period
-          </span>
-          <span className="text-zinc-400 hidden sm:inline">|</span>
-          <span className="text-zinc-500 hidden sm:inline">
-            Start <span className="font-semibold text-zinc-700">{formatMarketCurrency(firstOpen, currency, 0)}</span>
-          </span>
-          <span className="text-zinc-500 hidden sm:inline">
-            High <span className="font-semibold text-emerald-600">{formatMarketCurrency(Math.max(...data.map(c => c.high)), currency, 0)}</span>
-          </span>
-          <span className="text-zinc-500 hidden sm:inline">
-            Low <span className="font-semibold text-rose-600">{formatMarketCurrency(Math.min(...data.map(c => c.low)), currency, 0)}</span>
-          </span>
-          <span className="text-zinc-500">
-            {new Intl.DateTimeFormat('en', { month: 'short', day: 'numeric', year: 'numeric', timeZone: 'UTC' }).format(data[0].timestamp)}
-            {' – '}
-            {new Intl.DateTimeFormat('en', { month: 'short', day: 'numeric', year: 'numeric', timeZone: 'UTC' }).format(data[data.length - 1].timestamp)}
-          </span>
-        </div>
-
-        {/* Action buttons */}
-        <div className="flex flex-wrap items-center gap-1.5">
-          {/* Reset to latest candle */}
-          <button
-            type="button"
-            onClick={resetView}
-            disabled={hoveredIndex === null && zoomLevel === 1 && safePanStart === 0}
-            title="Reset zoom, pan, and selected candle"
-            className="inline-flex items-center gap-1.5 rounded-lg border border-zinc-200 bg-white px-2.5 py-1.5 text-xs font-semibold text-zinc-600 shadow-xs transition hover:border-zinc-300 hover:bg-zinc-50 hover:text-zinc-900 disabled:cursor-not-allowed disabled:opacity-40"
-          >
-            <RotateCcw className="h-3.5 w-3.5" aria-hidden="true" />
-            <span className="hidden sm:inline">Reset view</span>
-          </button>
-          <button type="button" onClick={() => panBy(-0.75)} disabled={safePanStart === 0} aria-label="Pan chart to earlier candles" className="rounded-lg border border-zinc-200 bg-white p-1.5 text-zinc-600 disabled:opacity-40">
-            <ChevronLeft className="h-4 w-4" aria-hidden="true" />
-          </button>
-          <button type="button" onClick={() => panBy(0.75)} disabled={safePanStart >= maxPanStart} aria-label="Pan chart to later candles" className="rounded-lg border border-zinc-200 bg-white p-1.5 text-zinc-600 disabled:opacity-40">
-            <ChevronRight className="h-4 w-4" aria-hidden="true" />
-          </button>
-          <button type="button" onClick={() => zoomBy(1.5)} disabled={viewSize <= 2} aria-label="Zoom in on chart" className="rounded-lg border border-zinc-200 bg-white p-1.5 text-zinc-600 disabled:opacity-40">
-            <ZoomIn className="h-4 w-4" aria-hidden="true" />
-          </button>
-          <button type="button" onClick={() => zoomBy(1 / 1.5)} disabled={zoomLevel <= 1} aria-label="Zoom out on chart" className="rounded-lg border border-zinc-200 bg-white p-1.5 text-zinc-600 disabled:opacity-40">
-            <ZoomOut className="h-4 w-4" aria-hidden="true" />
-          </button>
-
-          {/* Fullscreen toggle */}
-          <button
-            type="button"
-            onClick={toggleFullscreen}
-            title={isFullscreen ? 'Exit fullscreen' : 'Expand chart to fullscreen'}
-            className="inline-flex items-center gap-1.5 rounded-lg border border-zinc-200 bg-white px-2.5 py-1.5 text-xs font-semibold text-zinc-600 shadow-xs transition hover:border-orange-300 hover:bg-orange-50 hover:text-[#f97602]"
-          >
-            {isFullscreen
-              ? <Minimize2 className="h-3.5 w-3.5" aria-hidden="true" />
-              : <Maximize2 className="h-3.5 w-3.5" aria-hidden="true" />}
-            <span className="hidden sm:inline">{isFullscreen ? 'Exit fullscreen' : 'Fullscreen'}</span>
-          </button>
-        </div>
-      </div>
-
-      {/* ── OHLC info bar ── */}
-      <div className="mb-3 flex flex-wrap items-center justify-between gap-x-4 gap-y-2 rounded-xl bg-zinc-50 px-3 py-2 text-xs">
-        <div className="grid w-full grid-cols-2 gap-2 sm:grid-cols-5">
-          {[
-            { label: 'Date',  value: selectedDate,                            className: 'text-zinc-800' },
-            { label: 'Open',  value: formatMarketCurrency(selectedCandle.open, currency, 0), className: 'text-zinc-800' },
-            { label: 'High',  value: formatMarketCurrency(selectedCandle.high, currency, 0), className: 'text-emerald-700' },
-            { label: 'Low',   value: formatMarketCurrency(selectedCandle.low, currency, 0), className: 'text-rose-700' },
-            { label: 'Close', value: formatMarketCurrency(selectedCandle.close, currency, 0), className: isBullish ? 'text-emerald-700' : 'text-rose-700' },
-          ].map((item, idx) => (
-            <div
-              key={item.label}
-              className={`min-w-0 rounded-lg border border-zinc-100 bg-white px-2.5 py-2 ${idx === 0 ? 'col-span-2 sm:col-span-1' : ''}`}
-            >
-              <span className="block text-[10px] font-medium uppercase tracking-wide text-zinc-400">{item.label}</span>
-              <span className={`mt-0.5 block truncate font-mono text-xs font-semibold tabular-nums sm:text-sm ${item.className}`}>{item.value}</span>
-            </div>
-          ))}
-        </div>
-      </div>
-
-      {/* ── SVG chart ── */}
-      <div className={cn('overflow-x-auto', isFullscreen && 'flex-1')}>
-        <svg
-          viewBox={`0 0 ${width} ${height}`}
-          className={cn(
-            'block h-auto w-full min-w-[720px] touch-pan-y',
-            zoomLevel > 1 && 'cursor-grab active:cursor-grabbing',
-            isFullscreen && 'max-h-[calc(100vh-220px)]',
-          )}
-          role="img"
-          aria-label={`Bitcoin ${currency.toUpperCase()} candlestick chart. The orange dashed line marks the current BTC price when it is within the visible price scale. Hover or use arrow keys to inspect candles.`}
-          tabIndex={0}
-          onPointerMove={(event) => {
-            const bounds = event.currentTarget.getBoundingClientRect();
-            if (!bounds.width) return;
-            if (dragOrigin.current) {
-              const distance = event.clientX - dragOrigin.current.clientX;
-              const shift = Math.round((distance / bounds.width) * viewSize);
-              setPanStart(Math.max(0, Math.min(maxPanStart, dragOrigin.current.start - shift)));
-              setHoveredIndex(null);
-              return;
-            }
-            const x = ((event.clientX - bounds.left) / bounds.width) * width;
-            if (x < left || x >= width - right) { setHoveredIndex(null); return; }
-            setHoveredIndex(Math.min(viewData.length - 1, Math.floor((x - left) / candleStep)));
-          }}
-          onPointerDown={(event) => {
-            if (zoomLevel <= 1) return;
-            dragOrigin.current = { clientX: event.clientX, start: safePanStart };
-            event.currentTarget.setPointerCapture(event.pointerId);
-          }}
-          onPointerUp={() => { dragOrigin.current = null; }}
-          onWheel={(event) => {
-            event.preventDefault();
-            if (event.shiftKey || Math.abs(event.deltaX) > Math.abs(event.deltaY)) {
-              const distance = event.deltaX || event.deltaY;
-              if (maxPanStart > 0) {
-                const candlesToMove = Math.max(1, Math.round(Math.abs(distance) / 80));
-                const direction = distance > 0 ? 1 : -1;
-                setPanStart(Math.max(0, Math.min(maxPanStart, safePanStart + direction * candlesToMove)));
-                setHoveredIndex(null);
-              }
-              return;
-            }
-            zoomBy(event.deltaY < 0 ? 1.2 : 1 / 1.2);
-          }}
-          onKeyDown={(event) => {
-            if (event.key !== 'ArrowLeft' && event.key !== 'ArrowRight') return;
-            event.preventDefault();
-            const dir = event.key === 'ArrowLeft' ? -1 : 1;
-            setHoveredIndex((cur) =>
-              Math.max(0, Math.min(viewData.length - 1, (cur ?? viewData.length - 1) + dir)),
-            );
-          }}
-          onPointerLeave={() => {
-            dragOrigin.current = null;
-            setHoveredIndex(null);
-          }}
-        >
-          <defs>
-            <filter id="candle-tooltip-shadow" x="-10%" y="-10%" width="120%" height="120%">
-              <feDropShadow dx="0" dy="2" stdDeviation="4" floodColor="#000" floodOpacity="0.08" />
-            </filter>
-          </defs>
-
-          {/* Grid lines */}
-          {Array.from({ length: 6 }, (_, i) => {
-            const price = maxViewPrice - ((maxViewPrice - minViewPrice) * i) / 5;
-            const y = top + (plotHeight * i) / 5;
-            return (
-              <g key={i}>
-                <line x1={left} x2={width - right} y1={y} y2={y} stroke="#f0f0f0" strokeWidth="1" />
-                <text x={left - 8} y={y + 4} textAnchor="end" fill="#a1a1aa" fontSize="11">
-                  {axisCurrency.format(price)}
-                </text>
-              </g>
-            );
-          })}
-
-          {/* Hover column highlight */}
-          {activeIndex !== null && (
-            <rect x={left + activeIndex * candleStep} y={top} width={candleStep} height={plotHeight} fill="#f4f4f5" opacity="0.65" />
-          )}
-
-          {/* Candles */}
-          {viewData.map((candle, index) => {
-            const x = left + (index + 0.5) * candleStep;
-            const openY  = yForPrice(candle.open);
-            const closeY = yForPrice(candle.close);
-            const color  = candle.close >= candle.open ? '#16a34a' : '#e11d48';
-            const bodyTop    = Math.min(openY, closeY);
-            const bodyHeight = Math.max(2, Math.abs(openY - closeY));
-            const date = new Intl.DateTimeFormat('en', { month: 'short', day: 'numeric', timeZone: 'UTC' }).format(candle.timestamp);
-            return (
-              <g key={candle.timestamp}>
-                <title>{`${date} · O ${formatMarketCurrency(candle.open, currency)} · H ${formatMarketCurrency(candle.high, currency)} · L ${formatMarketCurrency(candle.low, currency)} · C ${formatMarketCurrency(candle.close, currency)}`}</title>
-                <line x1={x} x2={x} y1={yForPrice(candle.high)} y2={yForPrice(candle.low)} stroke={color} strokeWidth="1.5" />
-                <rect x={x - candleWidth / 2} y={bodyTop} width={candleWidth} height={bodyHeight} fill={color} rx="1" />
-              </g>
-            );
-          })}
-
-          {/* ── Spot price line; stale OHLC is marked at the chart edge, not on an old candle ── */}
-          {validCurrentPrice !== null && priceY !== null && (
-            <g>
-              {/* Dashed line across the plot, with the current price label on the left axis. */}
-              <line x1={left} x2={width - right + 1} y1={priceY} y2={priceY} stroke="#f97602" strokeDasharray="5 3" strokeWidth="1.5" />
-              {/* Only place the spot dot on the candle when both share the active interval. */}
-              {latestDataVisible && <>
-                <circle cx={spotMarkerX} cy={priceY} r="8" fill="#f97602" opacity="0.15" />
-                <circle cx={spotMarkerX} cy={priceY} r="4" fill="#f97602" />
-              </>}
-              <rect x="0" y={priceY - 11} width={left - 4} height="22" rx="5" fill="#f97602" />
-              <text x={(left - 4) / 2} y={priceY + 4} textAnchor="middle" fill="white" fontSize="11" fontWeight="700">
-                {formatMarketCurrency(validCurrentPrice, currency, 0)}
-              </text>
-            </g>
-          )}
-
-          {/* ── Hover crosshair + floating tooltip ── */}
-          {activeIndex !== null && hoverX !== null && hoverCloseY !== null && (
-            <g>
-              {/* Vertical hair */}
-              <line x1={hoverX} x2={hoverX} y1={top} y2={top + plotHeight} stroke="#94a3b8" strokeDasharray="4 3" strokeWidth="1" />
-              {/* Horizontal hair */}
-              <line x1={left} x2={width - right} y1={hoverCloseY} y2={hoverCloseY} stroke="#94a3b8" strokeDasharray="4 3" strokeWidth="1" />
-              {/* Left Y-axis close price label */}
-              <rect x={0} y={hoverCloseY - 11} width={left - 4} height="22" rx="4" fill="#3f3f46" />
-              <text x={(left - 4) / 2} y={hoverCloseY + 4} textAnchor="middle" fill="white" fontSize="11" fontWeight="600">
-                {axisCurrency.format(viewData[activeIndex].close)}
-              </text>
-              {/* Crosshair dot */}
-              <circle cx={hoverX} cy={hoverCloseY} r="3.5" fill="white" stroke="#94a3b8" strokeWidth="1.5" />
-
-              {/* Bottom X-axis date pill */}
-              <rect x={hoverX - 30} y={height - bottom + 3} width="60" height="18" rx="4" fill="#3f3f46" />
-              <text x={hoverX} y={height - bottom + 15} textAnchor="middle" fill="white" fontSize="10" fontWeight="600">
-                {new Intl.DateTimeFormat('en', { month: 'short', day: 'numeric', timeZone: 'UTC' }).format(viewData[activeIndex].timestamp)}
-              </text>
-
-              {/* Floating OHLC tooltip */}
-              {(() => {
-                const c   = viewData[activeIndex];
-                const chg = c.open > 0 ? ((c.close - c.open) / c.open) * 100 : 0;
-                const up  = c.close >= c.open;
-                return (
-                  <g filter="url(#candle-tooltip-shadow)">
-                    <rect x={tooltipX} y={tooltipY} width={tooltipW} height={tooltipH} rx="8" fill="white" stroke="#e4e4e7" strokeWidth="1" />
-                    {/* Candle direction badge */}
-                    <rect x={tooltipX + 8} y={tooltipY + 8} width={tooltipW - 16} height="18" rx="4" fill={up ? '#f0fdf4' : '#fff1f2'} />
-                    <text x={tooltipX + tooltipW / 2} y={tooltipY + 20} textAnchor="middle" fontSize="10" fontWeight="700" fill={up ? '#16a34a' : '#e11d48'}>
-                      {up ? '▲' : '▼'} {up ? '+' : ''}{chg.toFixed(2)}%
-                    </text>
-                    {/* O H L C rows */}
-                    {[
-                      { label: 'O', val: formatMarketCurrency(c.open, currency, 0), color: '#52525b' },
-                      { label: 'H', val: formatMarketCurrency(c.high, currency, 0), color: '#16a34a' },
-                      { label: 'L', val: formatMarketCurrency(c.low, currency, 0), color: '#e11d48' },
-                      { label: 'C', val: formatMarketCurrency(c.close, currency, 0), color: up ? '#16a34a' : '#e11d48' },
-                    ].map((row, ri) => (
-                      <g key={row.label}>
-                        <text x={tooltipX + 12} y={tooltipY + 44 + ri * 13} fontSize="10" fill="#a1a1aa">{row.label}:</text>
-                        <text x={tooltipX + tooltipW - 10} y={tooltipY + 44 + ri * 13} textAnchor="end" fontSize="10" fontWeight="600" fill={row.color}>{row.val}</text>
-                      </g>
-                    ))}
-                  </g>
-                );
-              })()}
-            </g>
-          )}
-
-          {/* X-axis date ticks */}
-          {Array.from({ length: tickCount }, (_, index) => {
-            const dataIndex = tickCount === 1 ? 0 : Math.round((index * (viewData.length - 1)) / (tickCount - 1));
-            const candle = viewData[dataIndex];
-            const x = left + (dataIndex + 0.5) * candleStep;
-            const label = new Intl.DateTimeFormat('en', { month: 'short', day: 'numeric', timeZone: 'UTC' }).format(candle.timestamp);
-            return (
-              <text key={candle.timestamp} x={x} y={height - 8} textAnchor="middle" fill="#a1a1aa" fontSize="11">
-                {label}
-              </text>
-            );
-          })}
-
-          {/* Last candle orange date tick */}
-          {lastCandle && (() => {
-            const label = new Intl.DateTimeFormat('en', { month: 'short', day: 'numeric', timeZone: 'UTC' }).format(lastCandle.timestamp);
-            return (
-              <text key="last-tick" x={lastCandleX} y={height - 8} textAnchor="middle" fill="#f97602" fontSize="11" fontWeight="600">
-                {label}
-              </text>
-            );
-          })()}
-        </svg>
-      </div>
-
-      <div className="mt-2 flex items-center gap-3 px-1">
-        <span className="shrink-0 text-[10px] text-zinc-500">
-          {new Intl.DateTimeFormat('en', { month: 'short', day: 'numeric', timeZone: 'UTC' }).format(viewData[0].timestamp)}
-        </span>
-        <input
-          type="range"
-          min={0}
-          max={maxPanStart}
-          step={1}
-          value={safePanStart}
-          disabled={maxPanStart === 0}
-          aria-label="Scroll chart dates"
-          title="Zoom in to scroll through dates"
-          onChange={(event) => {
-            setPanStart(Number(event.target.value));
-            setHoveredIndex(null);
-          }}
-          className="h-2 min-w-0 flex-1 cursor-pointer accent-orange-500 disabled:cursor-not-allowed disabled:opacity-40"
-        />
-        <span className="shrink-0 text-[10px] text-zinc-500">
-          {new Intl.DateTimeFormat('en', { month: 'short', day: 'numeric', timeZone: 'UTC' }).format(viewData[viewData.length - 1].timestamp)}
-        </span>
-      </div>
-
-      {/* Keyboard hint — only shown in fullscreen */}
-      {isFullscreen && (
-        <p className="text-center text-xs text-zinc-400">
-          ← → arrow keys to step through candles · press <kbd className="rounded border border-zinc-300 bg-zinc-100 px-1 py-0.5 font-mono text-[10px]">Esc</kbd> to exit fullscreen
-        </p>
-      )}
-    </div>
   );
 }
 
@@ -2512,6 +2060,10 @@ export default function DcaExperience() {
       Date.parse(displayMarket.lastUpdated),
     );
   }, [customMarketEnd, customMarketStart, displayMarket, marketDays]);
+  const marketCandleSummary = useMemo(
+    () => summarizeMarketCandles(marketCandles, marketDays === 'custom'),
+    [marketCandles, marketDays],
+  );
 
   // --- Wallet callbacks (additive — DCA records unaffected) ---
   const handleWalletConnected = useCallback((
@@ -4381,11 +3933,75 @@ export default function DcaExperience() {
             <MetricPanel label={t.market.metric_24h_low} value={formatMarketCurrency(displayMarket?.low24h ?? null, marketCurrency)} valueClassName="text-rose-600" />
           </div>
           <Panel>
-            <div className="mb-4 flex flex-wrap items-start justify-between gap-2">
-              <div>
-                <h3 className="font-semibold text-zinc-900">{t.market.chart_title}</h3>
-              </div>
+            <div className="mb-3">
+              <h3 className="font-semibold text-zinc-900">{t.market.chart_title}</h3>
             </div>
+            {marketCandleSummary && (
+              <div className="mb-4 space-y-3">
+                <div className="flex flex-wrap items-center gap-x-3 gap-y-1 text-xs">
+                  <span className={`font-bold ${marketCandleSummary.periodChange >= 0 ? 'text-emerald-600' : 'text-rose-600'}`}>
+                    {marketCandleSummary.periodChange > 0 ? '+' : ''}
+                    {marketCandleSummary.periodChange.toFixed(2)}% period
+                  </span>
+                  <span className="hidden text-zinc-400 sm:inline">|</span>
+                  <span className="text-zinc-500">
+                    Start <span className="font-semibold text-zinc-700">{formatMarketCurrency(marketCandleSummary.startPrice, marketCurrency, 0)}</span>
+                  </span>
+                  <span className="text-zinc-500">
+                    High <span className="font-semibold text-emerald-600">{formatMarketCurrency(marketCandleSummary.high, marketCurrency, 0)}</span>
+                  </span>
+                  <span className="text-zinc-500">
+                    Low <span className="font-semibold text-rose-600">{formatMarketCurrency(marketCandleSummary.low, marketCurrency, 0)}</span>
+                  </span>
+                  <span className="text-zinc-500">
+                    {formatMarketTimestamp(new Date(marketCandleSummary.firstTimestamp).toISOString())}
+                    {' – '}
+                    {formatMarketTimestamp(new Date(marketCandleSummary.latest.timestamp).toISOString())}
+                  </span>
+                </div>
+                <div className="grid gap-2 rounded-xl bg-zinc-50 p-3 sm:grid-cols-5">
+                  {[
+                    {
+                      label: 'Date',
+                      value: formatMarketTimestamp(new Date(marketCandleSummary.latest.timestamp).toISOString()),
+                      className: 'text-zinc-800',
+                    },
+                    {
+                      label: 'Open',
+                      value: formatMarketCurrency(marketCandleSummary.latest.open, marketCurrency, 0),
+                      className: 'text-zinc-800',
+                    },
+                    {
+                      label: 'High',
+                      value: formatMarketCurrency(marketCandleSummary.latest.high, marketCurrency, 0),
+                      className: 'text-emerald-700',
+                    },
+                    {
+                      label: 'Low',
+                      value: formatMarketCurrency(marketCandleSummary.latest.low, marketCurrency, 0),
+                      className: 'text-rose-700',
+                    },
+                    {
+                      label: 'Close',
+                      value: formatMarketCurrency(marketCandleSummary.latest.close, marketCurrency, 0),
+                      className: marketCandleSummary.latest.close >= marketCandleSummary.latest.open
+                        ? 'text-emerald-700'
+                        : 'text-rose-700',
+                    },
+                  ].map((item) => (
+                    <div key={item.label} className="min-w-0 rounded-lg border border-zinc-100 bg-white px-2.5 py-2">
+                      <span className="block text-[10px] font-medium uppercase tracking-wide text-zinc-400">{item.label}</span>
+                      <span className={`mt-0.5 block truncate text-xs font-semibold tabular-nums sm:text-sm ${item.className}`}>
+                        {item.value}
+                      </span>
+                    </div>
+                  ))}
+                </div>
+                <p className="text-xs text-zinc-500">
+                  Selected-period OHLC from {displayMarket?.source ?? 'CoinGecko'}; the TradingView chart uses a separate market feed.
+                </p>
+              </div>
+            )}
             <div className="overflow-hidden rounded-xl border border-zinc-200 bg-white">
               <iframe
                 key={`${marketCurrency}-${marketDays}-${customMarketStart}-${customMarketEnd}`}
@@ -4405,25 +4021,6 @@ export default function DcaExperience() {
             <p className="mt-2 text-xs text-zinc-500">
               TradingView · BITSTAMP:BTC{marketCurrency.toUpperCase()} · {getTradingViewInterval(marketDays).label} · UTC. Feed and history may differ from the market summary above.
             </p>
-            <details className="mt-4 rounded-xl border border-zinc-200 bg-zinc-50 px-4 py-3">
-              <summary className="cursor-pointer text-sm font-medium text-zinc-700">
-                Show the CoinGecko chart and candle details
-              </summary>
-              <div className="mt-4">
-                {marketLoading ? <LoadingPanel text={t.market.chart_loading} /> : marketCandles.length ? (
-                  <CandleChart
-                    key={`coingecko-${marketDays}-${marketCurrency}`}
-                    data={marketCandles}
-                    currentPrice={displayMarket?.currentPrice ?? null}
-                    currentPriceUpdatedAt={displayMarket?.lastUpdated ?? ''}
-                    currency={marketCurrency}
-                    customRange={marketDays === 'custom'}
-                  />
-                ) : <p className="py-8 text-center text-sm text-zinc-500">
-                  {displayMarket?.candleError ?? t.market.chart_no_data}
-                </p>}
-              </div>
-            </details>
           </Panel>
           {marketDays === 'max' && (
             <Panel>

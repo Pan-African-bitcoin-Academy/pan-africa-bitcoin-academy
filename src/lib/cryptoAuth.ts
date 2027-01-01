@@ -38,6 +38,21 @@ export interface AccountKeyBackup {
   createdAt: string;
 }
 
+export function isAccountKeyBackup(value: unknown): value is AccountKeyBackup {
+  if (typeof value !== 'object' || value === null || Array.isArray(value)) return false;
+  const backup = value as Record<string, unknown>;
+  return (
+    backup.format === 'pba-account-key' &&
+    backup.version === 1 &&
+    typeof backup.accountId === 'string' &&
+    /^pba_acc_[\da-f]{32}$/i.test(backup.accountId) &&
+    typeof backup.privateKey === 'string' &&
+    backup.privateKey.length > 0 &&
+    typeof backup.createdAt === 'string' &&
+    Number.isFinite(Date.parse(backup.createdAt))
+  );
+}
+
 export interface GeneratedAccountBundle {
   identity: CryptoAccountIdentity;
   privateKey: CryptoKey;
@@ -282,18 +297,23 @@ export async function createKeyBackup(
  * Automatically derives accountId.
  */
 export async function restoreFromKeyBackup(
-  backup: any,
+  backup: unknown,
 ): Promise<{ privateKey: CryptoKey; accountId: string }> {
   let keyString = '';
+  let accountId: string | undefined;
   if (typeof backup === 'string') {
     keyString = backup.trim();
-  } else if (backup && typeof backup === 'object') {
-    if (backup.privateKey && typeof backup.privateKey === 'string') {
-      keyString = backup.privateKey.trim();
-    } else if (backup.ciphertext) {
+  } else if (backup !== null && typeof backup === 'object') {
+    const backupRecord = backup as Record<string, unknown>;
+    if (typeof backupRecord.privateKey === 'string' && backupRecord.privateKey) {
+      keyString = backupRecord.privateKey.trim();
+    } else if (backupRecord.ciphertext) {
       throw new Error('This appears to be an older password-encrypted backup file. Please use your raw private key string to sign in.');
     } else {
       keyString = JSON.stringify(backup);
+    }
+    if (typeof backupRecord.accountId === 'string') {
+      accountId = backupRecord.accountId;
     }
   }
 
@@ -305,7 +325,7 @@ export async function restoreFromKeyBackup(
   const derived = await deriveAccountIdFromPrivateKey(privateKey);
   return {
     privateKey,
-    accountId: (backup && backup.accountId) || derived.accountId,
+    accountId: accountId || derived.accountId,
   };
 }
 
