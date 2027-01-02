@@ -28,6 +28,7 @@ import {
   YAxis,
 } from 'recharts';
 import type { PricePoint } from '@/app/dca/dca-calculations';
+import { buildPortfolioHistory } from '@/components/dca/portfolio-history';
 
 export interface WalletRecord {
   id: string;
@@ -222,7 +223,7 @@ function WalletCard({
   };
 
   return (
-    <article className="rounded-2xl border border-zinc-200 bg-white shadow-xs overflow-hidden">
+    <article className="overflow-hidden rounded-3xl border border-zinc-200/80 bg-white shadow-[0_8px_28px_rgba(15,23,42,0.06)]">
       {/* Card Header */}
       <div className="flex flex-wrap items-start justify-between gap-3 p-4 sm:p-5">
         <div className="min-w-0">
@@ -343,7 +344,7 @@ function WalletCard({
               {walletTxs.slice(0, 20).map((tx) => (
                 <div
                   key={tx.id}
-                  className="flex items-center justify-between gap-3 rounded-xl border border-zinc-100 bg-zinc-50/70 px-3 py-2.5"
+                  className="flex items-center justify-between gap-3 rounded-2xl border border-zinc-200/70 bg-gradient-to-r from-white to-zinc-50/80 px-3 py-2.5"
                 >
                   <div className="flex items-center gap-2.5 min-w-0">
                     <div
@@ -446,46 +447,14 @@ export default function WalletDashboard({
   const totalWalletUsd = currentPriceBtc != null ? totalWalletBtc * currentPriceBtc : null;
 
   const combinedBtc = totalWalletBtc + separateManualBtc;
-  const portfolioHistory = useMemo(() => {
-    const orderedSnapshots = [...snapshots].sort(
-      (a, b) => a.recorded_at.localeCompare(b.recorded_at),
-    );
-    const pricePoints = [...priceHistory].sort((a, b) => a.timestamp - b.timestamp);
-    const balances = new Map<string, number>();
-    const days = new Map<string, WalletSnapshotRecord[]>();
-    for (const snapshot of orderedSnapshots) {
-      const day = snapshot.recorded_at.slice(0, 10);
-      const daySnapshots = days.get(day) ?? [];
-      daySnapshots.push(snapshot);
-      days.set(day, daySnapshots);
-    }
-
-    return [...days.entries()].map(([date, daySnapshots]) => {
-      for (const snapshot of daySnapshots) balances.set(snapshot.wallet_id, snapshot.balance_sats);
-      const timestamp = Date.parse(`${date}T23:59:59.999Z`);
-      const manualBtc = manualRecords.reduce((total, record) => {
-        const transferred = record.isInWallet &&
-          record.walletTransferDate !== null &&
-          record.walletTransferDate <= date;
-        return record.purchaseDate <= date && !transferred ? total + record.btcReceived : total;
-      }, 0);
-      const price = pricePoints.reduce<PricePoint | null>((closest, point) =>
-        !closest || Math.abs(point.timestamp - timestamp) < Math.abs(closest.timestamp - timestamp)
-          ? point
-          : closest,
-      null);
-      const combinedBtcAtDate = [...balances.values()].reduce((sum, sats) => sum + sats, 0) / SATS_PER_BTC + manualBtc;
-      return {
-        date,
-        walletBtc: [...balances.values()].reduce((sum, sats) => sum + sats, 0) / SATS_PER_BTC,
-        manualBtc,
-        combinedBtc: combinedBtcAtDate,
-        combinedValue: price && Math.abs(price.timestamp - timestamp) <= 3 * 24 * 60 * 60 * 1000
-          ? combinedBtcAtDate * price.price
-          : null,
-      };
-    });
-  }, [manualRecords, priceHistory, snapshots]);
+  const portfolioHistory = useMemo(() => buildPortfolioHistory({
+    snapshots,
+    manualRecords,
+    priceHistory,
+    walletIds: wallets.map((wallet) => wallet.id),
+    asOfDate: new Date().toISOString().slice(0, 10),
+    currentPrice: currentPriceBtc,
+  }), [currentPriceBtc, manualRecords, priceHistory, snapshots, wallets]);
 
   const handleRefresh = useCallback(async (walletId: string) => {
     setActionError('');
@@ -549,7 +518,7 @@ export default function WalletDashboard({
       )}
       {/* Summary Row */}
       {wallets.length > 0 && (
-        <div className="rounded-2xl border border-zinc-200/90 bg-white p-4 sm:p-5 shadow-xs">
+        <div className="rounded-3xl border border-zinc-200/80 bg-gradient-to-br from-white via-white to-orange-50/30 p-5 shadow-[0_8px_28px_rgba(15,23,42,0.055)] sm:p-6">
           <div className="mb-4 flex flex-wrap items-start justify-between gap-3">
             <div>
               <p className="text-xs font-bold uppercase tracking-[0.16em] text-[#f97602]">Watch-Only Wallets</p>
@@ -558,7 +527,7 @@ export default function WalletDashboard({
             <button
               type="button"
               onClick={onConnectWallet}
-              className="inline-flex items-center gap-2 rounded-xl bg-[#f97602] px-4 py-2.5 text-xs font-bold text-white shadow-xs hover:bg-[#e06900] transition-colors"
+              className="inline-flex items-center gap-2 rounded-xl bg-gradient-to-br from-orange-500 to-[#e96b00] px-4 py-2.5 text-xs font-bold text-white shadow-[0_5px_14px_rgba(249,118,2,0.2)] transition hover:-translate-y-0.5 hover:shadow-[0_8px_18px_rgba(249,118,2,0.27)]"
             >
               <Wallet className="h-4 w-4" />
               Add Wallet
@@ -567,7 +536,7 @@ export default function WalletDashboard({
 
           <div className="grid gap-3 sm:grid-cols-3">
             {/* Wallet balance */}
-            <div className="rounded-xl border border-zinc-100 bg-zinc-50/70 p-3">
+            <div className="rounded-2xl border border-zinc-200/70 bg-white/90 p-4 shadow-[0_3px_10px_rgba(15,23,42,0.025)]">
               <span className="block text-[11px] font-semibold uppercase tracking-wide text-zinc-400">Actual on-chain balance</span>
               <div className="mt-1 text-lg font-extrabold text-zinc-900 font-mono tracking-tight">
                 {formatBtc(totalWalletSats)} BTC
@@ -579,7 +548,7 @@ export default function WalletDashboard({
             </div>
 
             {/* DCA portfolio */}
-            <div className="rounded-xl border border-zinc-100 bg-zinc-50/70 p-3">
+            <div className="rounded-2xl border border-zinc-200/70 bg-white/90 p-4 shadow-[0_3px_10px_rgba(15,23,42,0.025)]">
               <span className="block text-[11px] font-semibold uppercase tracking-wide text-zinc-400">Manual DCA BTC recorded</span>
               <div className="mt-1 text-lg font-extrabold text-zinc-900 font-mono tracking-tight">
                 {dcaPortfolioBtc.toFixed(6)} BTC
@@ -595,7 +564,7 @@ export default function WalletDashboard({
             </div>
 
             {/* Combined note */}
-            <div className="rounded-xl border border-orange-100 bg-orange-50/60 p-3">
+            <div className="rounded-2xl border border-orange-100 bg-gradient-to-br from-orange-50/80 to-white p-4 shadow-[0_3px_10px_rgba(249,118,2,0.045)]">
               <span className="block text-[11px] font-semibold uppercase tracking-wide text-orange-600">Combined (wallet + separate manual)</span>
               <div className="mt-1 text-lg font-extrabold text-zinc-900 font-mono tracking-tight">
                 {combinedBtc.toFixed(6)} BTC
@@ -613,7 +582,7 @@ export default function WalletDashboard({
 
       {/* Empty State */}
       {wallets.length === 0 && (
-        <div className="rounded-2xl border border-dashed border-zinc-300 bg-zinc-50/50 p-8 text-center">
+        <div className="rounded-3xl border border-dashed border-zinc-300 bg-white/75 p-10 text-center shadow-[0_8px_24px_rgba(15,23,42,0.035)]">
           <div className="mx-auto mb-3 flex h-12 w-12 items-center justify-center rounded-2xl bg-orange-50 text-[#f97602]">
             <Wallet className="h-6 w-6" />
           </div>
@@ -621,7 +590,7 @@ export default function WalletDashboard({
           <button
             type="button"
             onClick={onConnectWallet}
-            className="mt-4 inline-flex items-center gap-2 rounded-xl bg-[#f97602] px-5 py-2.5 text-sm font-bold text-white shadow-xs hover:bg-[#e06900] transition-colors"
+            className="mt-4 inline-flex items-center gap-2 rounded-xl bg-gradient-to-br from-orange-500 to-[#e96b00] px-5 py-2.5 text-sm font-bold text-white shadow-[0_5px_14px_rgba(249,118,2,0.2)] transition hover:-translate-y-0.5 hover:shadow-[0_8px_18px_rgba(249,118,2,0.27)]"
           >
             <Wallet className="h-4 w-4" />
             Connect wallet
@@ -630,44 +599,72 @@ export default function WalletDashboard({
       )}
 
       {portfolioHistory.length > 0 && (
-        <div className="rounded-2xl border border-zinc-200 bg-white p-4 shadow-xs sm:p-5">
+        <div className="rounded-3xl border border-zinc-200/80 bg-white p-4 shadow-[0_8px_28px_rgba(15,23,42,0.055)] sm:p-6">
           <div className="mb-4">
             <h3 className="font-semibold text-zinc-900">{portfolioHistoryTitle}</h3>
           </div>
           <div className="h-80 w-full min-w-0">
             <ResponsiveContainer width="100%" height="100%">
-              <LineChart data={portfolioHistory} margin={{ top: 8, right: 12, left: 0, bottom: 4 }}>
+              <LineChart data={portfolioHistory} margin={{ top: 8, right: 12, left: 8, bottom: 4 }}>
                 <CartesianGrid stroke="#f1f5f9" strokeDasharray="3 3" vertical={false} />
                 <XAxis
                   dataKey="date"
+                  tickFormatter={(value: string) => new Intl.DateTimeFormat('en', {
+                    month: 'short',
+                    day: 'numeric',
+                    timeZone: 'UTC',
+                  }).format(new Date(`${value}T00:00:00.000Z`))}
                   tick={{ fill: '#71717a', fontSize: 11 }}
-                  minTickGap={35}
+                  minTickGap={28}
+                  interval="preserveStartEnd"
                   axisLine={{ stroke: '#e4e4e7' }}
                   tickLine={false}
                 />
                 <YAxis
                   yAxisId="btc"
                   tick={{ fill: '#71717a', fontSize: 11 }}
-                  tickFormatter={(value: number) => value.toFixed(4)}
+                  tickFormatter={(value: number) => new Intl.NumberFormat('en-US', {
+                    maximumFractionDigits: 6,
+                  }).format(value)}
+                  label={{ value: 'BTC', angle: -90, position: 'insideLeft', fill: '#71717a', fontSize: 10 }}
                   axisLine={false}
                   tickLine={false}
-                  width={56}
+                  width={64}
                 />
                 <YAxis
                   yAxisId="usd"
                   orientation="right"
                   tick={{ fill: '#f97602', fontSize: 11 }}
-                  tickFormatter={(value: number) => `$${Math.round(value).toLocaleString()}`}
+                  tickFormatter={(value: number) => new Intl.NumberFormat('en-US', {
+                    style: 'currency',
+                    currency: 'USD',
+                    notation: 'compact',
+                    maximumFractionDigits: 1,
+                  }).format(value)}
+                  label={{ value: 'USD', angle: 90, position: 'insideRight', fill: '#f97602', fontSize: 10 }}
                   axisLine={false}
                   tickLine={false}
                   width={64}
                 />
-                <Tooltip />
+                <Tooltip
+                  labelFormatter={(value) => new Intl.DateTimeFormat('en', {
+                    dateStyle: 'medium',
+                    timeZone: 'UTC',
+                  }).format(new Date(`${String(value)}T00:00:00.000Z`))}
+                  formatter={(value, name) => [
+                    name === 'Combined USD value'
+                      ? formatCurrencyUsd(Number(value))
+                      : `${Number(value).toFixed(8)} BTC`,
+                    String(name),
+                  ]}
+                  contentStyle={{ borderRadius: 12, borderColor: '#e4e4e7', boxShadow: '0 8px 24px rgba(24,24,27,0.08)' }}
+                  labelStyle={{ color: '#18181b', fontWeight: 600 }}
+                />
                 <Legend />
-                <Line yAxisId="btc" type="monotone" dataKey="walletBtc" name="Actual wallet BTC" stroke="#0284c7" dot={false} connectNulls />
-                <Line yAxisId="btc" type="monotone" dataKey="manualBtc" name="Separate manual DCA BTC" stroke="#71717a" dot={false} connectNulls />
-                <Line yAxisId="btc" type="monotone" dataKey="combinedBtc" name="Combined BTC" stroke="#f97602" strokeWidth={2} dot={false} connectNulls />
-                <Line yAxisId="usd" type="monotone" dataKey="combinedValue" name="Combined USD value" stroke="#16a34a" dot={false} connectNulls />
+                <Line yAxisId="btc" type="monotone" dataKey="walletBtc" name="Actual wallet BTC" stroke="#0284c7" dot={false} />
+                <Line yAxisId="btc" type="monotone" dataKey="combinedBtc" name="Combined BTC" stroke="#f97602" strokeWidth={2} dot={false} />
+                <Line yAxisId="usd" type="monotone" dataKey="combinedValue" name="Combined USD value" stroke="#16a34a" dot={false} />
+                <Line yAxisId="btc" type="monotone" dataKey="manualBtc" name="Separate manual DCA BTC" stroke="#71717a" dot={false} />
               </LineChart>
             </ResponsiveContainer>
           </div>
@@ -693,7 +690,7 @@ export default function WalletDashboard({
           <button
             type="button"
             onClick={onConnectWallet}
-            className="inline-flex items-center gap-2 rounded-xl border border-zinc-200 bg-white px-4 py-2 text-sm font-semibold text-zinc-700 shadow-xs hover:bg-zinc-50 transition-colors"
+            className="inline-flex items-center gap-2 rounded-xl border border-zinc-200 bg-white px-4 py-2 text-sm font-semibold text-zinc-700 shadow-sm transition hover:-translate-y-0.5 hover:border-orange-200 hover:bg-orange-50/40"
           >
             <Wallet className="h-4 w-4 text-[#f97602]" />
             Add another wallet

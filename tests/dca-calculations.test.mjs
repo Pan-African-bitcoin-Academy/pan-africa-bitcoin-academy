@@ -36,6 +36,7 @@ const healthScore = loadTypeScript(
 const {
   getScheduledDates,
   getNextPurchaseDate,
+  buildHistoricalValueSeries,
   simulateDca,
   simulateLumpSum,
 } = calculations;
@@ -99,6 +100,35 @@ test('simulateLumpSum skips when no price is within the allowed date gap', () =>
       { timestamp: Date.parse('2023-12-25T00:00:00Z'), price: 100 },
       { timestamp: Date.parse('2024-03-01T00:00:00Z'), price: 200 },
     ],
+  });
+
+  test('historical value series marks accumulated BTC to each day price', () => {
+    const purchases = [
+      { date: '2024-01-01', cumulativeContribution: 100, cumulativeBtc: 1 },
+      { date: '2024-01-03', cumulativeContribution: 200, cumulativeBtc: 3 },
+    ];
+    const prices = [
+      { timestamp: Date.parse('2023-12-31T00:00:00Z'), price: 90 },
+      { timestamp: Date.parse('2024-01-01T00:00:00Z'), price: 100 },
+      { timestamp: Date.parse('2024-01-02T00:00:00Z'), price: 150 },
+      { timestamp: Date.parse('2024-01-03T00:00:00Z'), price: 50 },
+      { timestamp: Date.parse('2024-01-04T00:00:00Z'), price: 200 },
+      { timestamp: Date.parse('2024-01-05T00:00:00Z'), price: 300 },
+    ];
+
+    const series = buildHistoricalValueSeries(purchases, prices, '2024-01-01', '2024-01-04', 200);
+    assert.deepEqual(series.map(({ date, cumulativeContribution, cumulativeBtc, portfolioValue, historicalValue }) => ({
+      date,
+      cumulativeContribution,
+      cumulativeBtc,
+      portfolioValue,
+      historicalValue,
+    })), [
+      { date: '2024-01-01', cumulativeContribution: 100, cumulativeBtc: 1, portfolioValue: 200, historicalValue: 100 },
+      { date: '2024-01-02', cumulativeContribution: 100, cumulativeBtc: 1, portfolioValue: 200, historicalValue: 150 },
+      { date: '2024-01-03', cumulativeContribution: 200, cumulativeBtc: 3, portfolioValue: 600, historicalValue: 150 },
+      { date: '2024-01-04', cumulativeContribution: 200, cumulativeBtc: 3, portfolioValue: 600, historicalValue: 600 },
+    ]);
   });
   assert.equal(result.skippedPurchases, 1);
   assert.equal(result.totalBtc, 0);

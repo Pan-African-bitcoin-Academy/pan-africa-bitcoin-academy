@@ -77,12 +77,12 @@ import { cn } from '@/lib/styles';
 import {
   getNextPurchaseDate,
   getScheduledDates,
+  buildHistoricalValueSeries,
   simulateDca,
   simulateLumpSum,
   type DcaFrequency,
   type DcaSimulation,
   type PricePoint,
-  type ScheduledPurchase,
 } from './dca-calculations';
 import { calculateMarketPerformance } from './market-insights';
 import { buildPurchasesCsv } from './purchases-csv';
@@ -175,6 +175,12 @@ interface MarketInsights {
   mempool: {
     transactionCount: number | null;
     virtualSizeBytes: number | null;
+    feeEstimates: {
+      nextBlockSatVb: number | null;
+      threeBlocksSatVb: number | null;
+      sixBlocksSatVb: number | null;
+      updatedAt: string | null;
+    };
   };
 }
 
@@ -424,6 +430,10 @@ function formatMarketNumber(value: number | null, maximumFractionDigits = 2) {
   return new Intl.NumberFormat('en-US', { maximumFractionDigits }).format(value);
 }
 
+function formatFeeRate(value: number | null | undefined) {
+  return value == null ? '—' : `${formatMarketNumber(value, 0)} sat/vB`;
+}
+
 function formatPercent(value: number | null) {
   if (value === null || !Number.isFinite(value)) return '—';
   return `${value > 0 ? '+' : ''}${value.toFixed(2)}%`;
@@ -547,7 +557,7 @@ function PrimaryButton({
       type={type}
       onClick={onClick}
       disabled={disabled}
-      className="inline-flex min-h-11 items-center justify-center gap-2 rounded-xl bg-[#f97602] px-4 py-2.5 text-sm font-bold text-white shadow-sm transition hover:bg-[#e06800] active:scale-[0.98] disabled:cursor-not-allowed disabled:opacity-50"
+      className="inline-flex min-h-11 items-center justify-center gap-2 rounded-xl bg-gradient-to-br from-orange-500 to-[#e96b00] px-4 py-2.5 text-sm font-bold text-white shadow-[0_6px_16px_rgba(249,118,2,0.22)] transition hover:-translate-y-0.5 hover:shadow-[0_9px_22px_rgba(249,118,2,0.28)] active:translate-y-0 active:scale-[0.98] focus-visible:outline-none focus-visible:ring-4 focus-visible:ring-orange-500/25 disabled:cursor-not-allowed disabled:opacity-50"
     >
       {children}
     </button>
@@ -562,7 +572,7 @@ function Panel({
   className?: string;
 }) {
   return (
-    <section className={`min-w-0 rounded-2xl border border-zinc-200 bg-white p-4 sm:p-6 shadow-xs ${className}`}>
+    <section className={`min-w-0 rounded-2xl border border-zinc-200/80 bg-white p-4 shadow-[0_10px_34px_rgba(15,23,42,0.055)] sm:p-6 ${className}`}>
       {children}
     </section>
   );
@@ -679,7 +689,7 @@ function Field({
 }
 
 const inputClass =
-  'min-h-11 w-full min-w-0 rounded-xl border border-zinc-300 bg-white px-3 py-2 text-base text-zinc-900 outline-none transition focus:border-[#f97602] focus:ring-2 focus:ring-orange-500/20 shadow-xs placeholder:text-zinc-400';
+  'min-h-11 w-full min-w-0 rounded-xl border border-zinc-200 bg-zinc-50/70 px-3.5 py-2.5 text-base font-medium text-zinc-900 outline-none transition placeholder:text-zinc-400 hover:border-zinc-300 focus:border-[#f97602] focus:bg-white focus:ring-4 focus:ring-orange-500/10 focus-visible:outline-none';
 
 
 function formatChartDate(dateStr: string): string {
@@ -693,14 +703,23 @@ function formatChartDate(dateStr: string): string {
 }
 
 function formatYAxisCurrency(val: number): string {
-  if (val >= 1_000_000) return `${(val / 1_000_000).toFixed(1)}M`;
-  if (val >= 1_000) return `${Math.round(val / 1000)}k`;
-  return `${Math.round(val)}`;
+  if (val >= 1_000_000) return `$${(val / 1_000_000).toFixed(1)}M`;
+  if (val >= 1_000) return `$${(val / 1_000).toFixed(val >= 10_000 ? 0 : 1)}k`;
+  return `$${Math.round(val)}`;
+}
+
+interface SimulationTooltipPoint {
+  date: string;
+  price: number;
+  cumulativeContribution: number;
+  cumulativeBtc: number;
+  portfolioValue: number;
+  historicalValue: number;
 }
 
 interface SimulationTooltipProps {
   active?: boolean;
-  payload?: Array<{ payload: ScheduledPurchase }>;
+  payload?: Array<{ payload: SimulationTooltipPoint }>;
   valuationMode: 'historical' | 'endPrice';
 }
 
@@ -1142,7 +1161,7 @@ export default function DcaExperience() {
     setMarketInsightsLoading(true);
     setMarketInsightsError('');
     try {
-      const response = await fetch('/api/dca/market/insights');
+      const response = await fetch('/api/dca/market/insights', { cache: 'no-store' });
       const data: unknown = await response.json();
       if (!response.ok || !data || typeof data !== 'object') {
         const message = data && typeof data === 'object' && 'error' in data && typeof data.error === 'string'
@@ -1233,6 +1252,14 @@ export default function DcaExperience() {
       void loadMarketInsights();
     }
   }, [loadMarketInsights, marketInsights, marketInsightsError, marketInsightsLoading, section]);
+
+  useEffect(() => {
+    if (section !== 'market') return;
+    const refresh = window.setInterval(() => {
+      void loadMarketInsights();
+    }, 60_000);
+    return () => window.clearInterval(refresh);
+  }, [loadMarketInsights, section]);
 
   useEffect(() => () => marketRequestController.current?.abort(), []);
 
@@ -1452,6 +1479,17 @@ export default function DcaExperience() {
       prices,
     });
   }, [historicalPrices, simEndDate, simFee, simStartDate, simulation]);
+
+  const historicalWhatIfChart = useMemo(() => {
+    if (!simulation) return [];
+    return buildHistoricalValueSeries(
+      simulation.purchases,
+      historicalPrices,
+      simStartDate,
+      simEndDate,
+      simulation.endPrice,
+    );
+  }, [historicalPrices, simEndDate, simStartDate, simulation]);
 
   const feeSensitivity = useMemo(() => {
     if (!simulation || !historicalPrices.length) return [];
@@ -2220,6 +2258,7 @@ export default function DcaExperience() {
       ...Object.values(marketInsights.supply),
       ...Object.values(marketInsights.onChain),
       ...Object.values(marketInsights.mempool),
+      ...Object.values(marketInsights.mempool.feeEstimates),
     ].some((value) =>
       (typeof value === 'number' && Number.isFinite(value)) ||
       (Array.isArray(value) && value.length > 0),
@@ -2358,20 +2397,21 @@ export default function DcaExperience() {
   }, [authLoading, isAuthenticated, section]);
 
   return (
-    <main className="relative min-h-screen w-full bg-[#FFFFFF] text-zinc-900">
-      {/* Subtle Bitcoin illustration watermark adapted to clean white theme */}
-      <div
-        className="pointer-events-none absolute inset-0 bg-[url('/images/bitcoin-bg.jpg')] bg-cover bg-center bg-fixed opacity-[0.035] mix-blend-multiply"
-        aria-hidden="true"
-      />
-      <div className="relative z-10 mx-auto w-full max-w-[1600px] px-3 pb-16 pt-6 sm:px-5 lg:px-8 lg:pt-10">
-      <header className="mb-6 flex flex-col gap-5 lg:mb-8 lg:flex-row lg:items-end lg:justify-between">
+    <main
+      className="dca-premium relative min-h-screen w-full bg-[#f7f8fa] text-zinc-900"
+      style={{
+        backgroundImage:
+          'radial-gradient(circle at 90% 0%, rgba(249,118,2,0.09), transparent 28%), radial-gradient(circle at 5% 38%, rgba(14,165,233,0.035), transparent 24%)',
+      }}
+    >
+      <div className="relative z-10 mx-auto w-full max-w-[1480px] px-3 pb-16 pt-5 sm:px-5 lg:px-8 lg:pt-8">
+      <header className="mb-5 flex flex-col gap-5 rounded-3xl border border-white/90 bg-white/85 p-5 shadow-[0_12px_40px_rgba(15,23,42,0.06)] backdrop-blur-sm sm:p-7 lg:mb-7 lg:flex-row lg:items-end lg:justify-between">
         <div className="max-w-3xl">
           <div className="mb-3 inline-flex items-center gap-2 rounded-full border border-orange-200 bg-orange-50 px-3 py-1 text-xs font-bold uppercase tracking-[0.16em] text-[#f97602]">
             <Coins className="h-4 w-4" aria-hidden="true" />
             {t.hero.badge}
           </div>
-          <h1 className="text-3xl font-bold tracking-tight text-zinc-900 sm:text-4xl lg:text-5xl">
+          <h1 className="text-3xl font-bold tracking-[-0.035em] text-zinc-950 sm:text-4xl lg:text-5xl">
             {t.hero.title_start} <span className="text-[#f97602]">{t.hero.title_highlight}</span>
           </h1>
           <p className="mt-2 max-w-2xl text-sm leading-6 text-zinc-600 sm:text-base">
@@ -2397,8 +2437,8 @@ export default function DcaExperience() {
         </div>
       </header>
 
-      <nav aria-label="DCA sections" className="mb-6">
-        <div className="grid grid-cols-2 gap-1.5 rounded-2xl border border-zinc-200 bg-zinc-100/80 p-1.5 shadow-xs sm:grid-cols-3 lg:flex lg:flex-wrap">
+      <nav aria-label="DCA sections" className="sticky top-2 z-30 mb-6">
+        <div className="grid grid-cols-2 gap-1.5 rounded-2xl border border-white/90 bg-white/90 p-1.5 shadow-[0_8px_24px_rgba(15,23,42,0.08)] backdrop-blur-md sm:grid-cols-3 lg:flex lg:flex-wrap">
           {[
             { id: 'overview' as Section, label: t.nav.overview, icon: Gauge },
             { id: 'learn' as Section, label: t.nav.learn, icon: BookOpen },
@@ -2418,10 +2458,10 @@ export default function DcaExperience() {
                   ? `${label} (${t.nav.sign_in_required})`
                   : undefined
               }
-              className={`inline-flex min-h-11 min-w-0 w-full items-center justify-center gap-2 rounded-xl px-2.5 text-center text-xs font-semibold transition active:scale-[0.98] sm:text-sm lg:w-auto lg:px-3.5 ${
+              className={`inline-flex min-h-11 min-w-0 w-full items-center justify-center gap-2 rounded-xl px-2.5 text-center text-xs font-semibold transition focus-visible:outline-none focus-visible:ring-4 focus-visible:ring-orange-500/20 active:scale-[0.98] sm:text-sm lg:w-auto lg:px-3.5 ${
                 section === id
-                  ? 'bg-[#f97602] text-white shadow-xs'
-                  : 'text-zinc-600 hover:bg-white hover:text-zinc-900'
+                  ? 'bg-gradient-to-br from-orange-500 to-[#e96b00] text-white shadow-[0_5px_14px_rgba(249,118,2,0.24)]'
+                  : 'text-zinc-600 hover:bg-orange-50/80 hover:text-zinc-950'
               }`}
             >
               <Icon className="h-4 w-4" aria-hidden="true" />
@@ -2435,19 +2475,19 @@ export default function DcaExperience() {
       </nav>
 
       {errorMessage && (
-        <div role="alert" className="mb-4 flex items-start gap-2 rounded-xl border border-red-200 bg-red-50 p-3 text-sm text-red-900">
+        <div role="alert" className="mb-4 flex items-start gap-2 rounded-2xl border border-red-200/80 bg-white/90 p-3.5 text-sm text-red-900 shadow-sm">
           <CircleAlert className="mt-0.5 h-4 w-4 shrink-0" aria-hidden="true" />
           {errorMessage}
         </div>
       )}
       {notice && (
-        <div role="status" className="mb-4 flex items-center gap-2 rounded-xl border border-emerald-200 bg-emerald-50 p-3 text-sm text-emerald-900">
+        <div role="status" className="mb-4 flex items-center gap-2 rounded-2xl border border-emerald-200/80 bg-white/90 p-3.5 text-sm text-emerald-900 shadow-sm">
           <Check className="h-4 w-4 shrink-0" aria-hidden="true" />
           {notice}
         </div>
       )}
       {!authLoading && !isAuthenticated && (
-        <div className="mb-4 flex flex-wrap items-center justify-between gap-3 rounded-xl border border-orange-200 bg-orange-50/70 p-3.5 text-sm text-zinc-800">
+        <div className="mb-4 flex flex-wrap items-center justify-between gap-3 rounded-2xl border border-orange-200/80 bg-white/90 p-3.5 text-sm text-zinc-800 shadow-sm">
           <div className="flex items-center gap-2.5">
             <div className="flex h-8 w-8 items-center justify-center rounded-lg bg-[#f97602] text-white shrink-0">
               <Key className="h-4 w-4" />
@@ -2459,7 +2499,7 @@ export default function DcaExperience() {
           <button
             type="button"
             onClick={() => setSignInModalOpen(true)}
-            className="inline-flex items-center gap-1.5 rounded-lg bg-[#f97602] px-3.5 py-1.5 text-xs font-bold text-white shadow-xs hover:bg-[#d46200] transition cursor-pointer"
+            className="inline-flex min-h-10 items-center gap-1.5 rounded-xl bg-gradient-to-br from-orange-500 to-[#e96b00] px-3.5 py-2 text-xs font-bold text-white shadow-sm transition hover:-translate-y-0.5 hover:shadow-md focus-visible:outline-none focus-visible:ring-4 focus-visible:ring-orange-500/20"
           >
             <ShieldCheck className="h-3.5 w-3.5" />
             {t.auth.access_dca_account}
@@ -2467,7 +2507,7 @@ export default function DcaExperience() {
         </div>
       )}
       {!authLoading && isAuthenticated && (
-        <div className="mb-4 flex flex-wrap items-center justify-between gap-3 rounded-xl border border-zinc-200 bg-zinc-50/80 px-3.5 py-2.5 text-xs text-zinc-700">
+        <div className="mb-4 flex flex-wrap items-center justify-between gap-3 rounded-2xl border border-zinc-200/80 bg-white/85 px-4 py-3 text-xs text-zinc-700 shadow-sm">
           <div className="flex items-center gap-2">
             <ShieldCheck className="h-4 w-4 text-emerald-600 shrink-0" />
             {isCryptoUser ? (
@@ -2513,15 +2553,15 @@ export default function DcaExperience() {
       )}
 
       {section === 'overview' && (
-        <div className="space-y-5">
+        <div className="space-y-6">
           {marketError && <MarketError message={marketError} onRetry={() => void loadMarket(marketDays)} />}
           <div className="grid gap-5 xl:grid-cols-[1.35fr_0.65fr]">
-            <Panel className="border-zinc-200 bg-white">
+            <Panel className="border-zinc-200/80 bg-gradient-to-br from-white via-white to-orange-50/35">
               <div className="relative">
                 <p className="mb-2 text-xs font-bold uppercase tracking-[0.14em] text-[#f97602]">
                   {t.overview.tagline}
                 </p>
-                <h2 className="max-w-2xl text-2xl font-bold leading-tight text-zinc-900 sm:text-3xl">
+                <h2 className="max-w-2xl text-2xl font-bold leading-tight tracking-tight text-zinc-950 sm:text-3xl">
                   {t.overview.heading}
                 </h2>
                 <p className="mt-3 max-w-2xl text-sm leading-6 text-zinc-600">
@@ -2550,7 +2590,7 @@ export default function DcaExperience() {
             />
           </div>
 
-          <Panel className="border-orange-200 bg-gradient-to-r from-orange-50 to-white">
+          <Panel className="border-orange-100 bg-gradient-to-br from-orange-50/90 via-white to-white shadow-[0_12px_34px_rgba(249,118,2,0.07)]">
             <div className="flex flex-wrap items-center justify-between gap-4">
               <div className="flex items-start gap-3">
                 <span className="flex h-10 w-10 shrink-0 items-center justify-center rounded-xl bg-[#f97602] text-white shadow-sm">
@@ -2606,7 +2646,7 @@ export default function DcaExperience() {
                     if (step.label === t.dca_updates.setup_connect_wallet) setConnectWalletOpen(true);
                     else setSectionAndScroll(step.target as Section);
                   }}
-                  className="flex min-h-11 items-center gap-2 rounded-xl border border-zinc-200 bg-white px-3 text-left text-sm font-semibold text-zinc-700 hover:border-orange-300 hover:bg-orange-50/50"
+                  className="flex min-h-12 items-center gap-2 rounded-2xl border border-zinc-200/80 bg-white px-4 text-left text-sm font-semibold text-zinc-700 shadow-[0_2px_8px_rgba(15,23,42,0.025)] transition hover:-translate-y-0.5 hover:border-orange-200 hover:bg-orange-50/40 hover:shadow-sm focus-visible:outline-none focus-visible:ring-4 focus-visible:ring-orange-500/15"
                 >
                   {step.complete
                     ? <Check className="h-4 w-4 shrink-0 text-emerald-600" aria-hidden="true" />
@@ -2644,15 +2684,15 @@ export default function DcaExperience() {
       )}
 
       {section === 'learn' && (
-        <div className="grid gap-5 xl:grid-cols-[minmax(0,1fr)_300px]">
+        <div className="grid gap-6 xl:grid-cols-[minmax(0,1fr)_300px]">
           <Panel>
             <p className="text-xs font-bold uppercase tracking-[0.16em] text-[#f97602]">{t.learn.badge}</p>
-            <h2 className="mt-2 text-2xl font-bold text-zinc-900">{t.learn.heading}</h2>
-            <div className="mt-5 divide-y divide-zinc-200">
+            <h2 className="mt-2 text-2xl font-bold tracking-tight text-zinc-950">{t.learn.heading}</h2>
+            <div className="mt-5 divide-y divide-zinc-100">
               {(t.learn.lessons || lessons).map((lesson, index) => (
-                <details key={index} className="group py-4">
-                  <summary className="flex cursor-pointer list-none items-center gap-3 text-left font-semibold text-zinc-900 marker:hidden">
-                    <span className="flex h-8 w-8 shrink-0 items-center justify-center rounded-full bg-orange-100 text-sm font-bold text-[#f97602]">
+                <details key={index} className="group rounded-xl py-4 transition open:bg-orange-50/35">
+                  <summary className="flex cursor-pointer list-none items-center gap-3 rounded-xl text-left font-semibold text-zinc-900 marker:hidden focus-visible:outline-none focus-visible:ring-4 focus-visible:ring-orange-500/15">
+                    <span className="flex h-9 w-9 shrink-0 items-center justify-center rounded-xl bg-gradient-to-br from-orange-100 to-orange-50 text-sm font-bold text-[#f97602] shadow-[inset_0_0_0_1px_rgba(249,118,2,0.08)]">
                       {String(index + 1).padStart(2, '0')}
                     </span>
                     <span className="flex-1">{lesson.title}</span>
@@ -2670,7 +2710,7 @@ export default function DcaExperience() {
               <p className="mt-2 text-sm leading-6 text-zinc-600">
                 {t.learn.knowledge_check_question}
               </p>
-              <details className="mt-4 rounded-xl border border-zinc-200 bg-zinc-50 p-3">
+              <details className="mt-4 rounded-2xl border border-zinc-200/80 bg-gradient-to-br from-white to-zinc-50/80 p-4">
                 <summary className="cursor-pointer text-sm font-semibold text-[#f97602]">{t.learn.knowledge_check_show}</summary>
                 <p className="mt-2 text-sm leading-6 text-zinc-600">
                   {t.learn.knowledge_check_answer}
@@ -2692,7 +2732,7 @@ export default function DcaExperience() {
       )}
 
       {section === 'planner' && (
-        <div className="grid items-start gap-5 xl:grid-cols-[minmax(0,1fr)_minmax(320px,0.8fr)]">
+        <div className="grid items-start gap-6 xl:grid-cols-[minmax(0,1fr)_minmax(320px,0.8fr)]">
           <Panel>
             <div className="mb-5">
               <p className="text-xs font-bold uppercase tracking-[0.16em] text-[#f97602]">{t.planner.badge}</p>
@@ -2761,7 +2801,7 @@ export default function DcaExperience() {
             </form>
           </Panel>
 
-          <div className="space-y-5">
+          <div className="space-y-6">
             <Panel>
               <h3 className="font-semibold text-zinc-900">{t.planner.estimate_title}</h3>
               <div className="mt-4 grid grid-cols-2 gap-3">
@@ -2802,7 +2842,7 @@ export default function DcaExperience() {
               ) : (
                 <div className="space-y-3">
                   {plans.map((plan) => (
-                    <article key={plan.id} className="rounded-xl border border-zinc-200 bg-zinc-50/70 p-3">
+                    <article key={plan.id} className="rounded-2xl border border-zinc-200/80 bg-gradient-to-br from-white to-zinc-50/70 p-4 shadow-[0_3px_10px_rgba(15,23,42,0.025)] transition hover:border-orange-200/80 hover:shadow-sm">
                       <div className="flex flex-wrap items-start justify-between gap-3">
                         <div className="min-w-0">
                           <h4 className="break-words font-semibold text-zinc-900">{plan.name}</h4>
@@ -2851,7 +2891,7 @@ export default function DcaExperience() {
       )}
 
       {section === 'simulator' && (
-        <div className="space-y-5">
+        <div className="space-y-6">
           <Panel>
             <div className="mb-5 flex flex-wrap items-start justify-between gap-3">
               <div>
@@ -2898,7 +2938,7 @@ export default function DcaExperience() {
           {historicalPriceLoading && <LoadingPanel text={t.common.loading_history} />}
           {!historicalPriceLoading && !historicalPriceError && simulation && (
             <>
-              {simulation.purchases.length === 0 ? (
+              {simulation.purchases.length === 0 || historicalWhatIfChart.length === 0 ? (
                 <Panel><p className="text-sm text-zinc-600">{t.simulator.no_prices}</p></Panel>
               ) : (
                 <>
@@ -3045,7 +3085,7 @@ export default function DcaExperience() {
                     {/* Graphical Chart with Gradient Fills and Clean Ticks */}
                     <div className="h-80 sm:h-96 w-full min-w-0">
                       <ResponsiveContainer width="100%" height="100%">
-                        <AreaChart data={simulation.purchases} margin={{ top: 12, right: 12, left: 0, bottom: 4 }}>
+                        <AreaChart data={historicalWhatIfChart} margin={{ top: 12, right: 14, left: 4, bottom: 8 }}>
                           <defs>
                             <linearGradient id="dcaValueGrad" x1="0" y1="0" x2="0" y2="1">
                               <stop offset="0%" stopColor="#f97602" stopOpacity={0.30} />
@@ -3061,6 +3101,8 @@ export default function DcaExperience() {
                             dataKey="date"
                             tick={{ fill: '#71717a', fontSize: 11 }}
                             minTickGap={40}
+                            interval="preserveStartEnd"
+                            tickMargin={8}
                             tickFormatter={formatChartDate}
                             axisLine={{ stroke: '#e4e4e7' }}
                             tickLine={{ stroke: '#e4e4e7' }}
@@ -3068,24 +3110,26 @@ export default function DcaExperience() {
                           <YAxis
                             tick={{ fill: '#71717a', fontSize: 11 }}
                             tickFormatter={formatYAxisCurrency}
-                            width={56}
+                            width={64}
+                            domain={[0, 'auto']}
+                            label={{ value: 'USD', angle: -90, position: 'insideLeft', fill: '#71717a', fontSize: 10 }}
                             axisLine={false}
                             tickLine={false}
                           />
                           <Tooltip content={<SimulationTooltip valuationMode={valuationMode} />} />
                           <Area
-                            type="monotone"
                             dataKey="cumulativeContribution"
                             name="Total Invested"
+                            type="stepAfter"
                             stroke="#71717a"
                             strokeWidth={1.75}
                             strokeDasharray="4 4"
                             fill="url(#dcaContribGrad)"
                           />
                           <Area
-                            type="monotone"
                             dataKey={valuationMode === 'historical' ? 'historicalValue' : 'portfolioValue'}
                             name="Portfolio Value"
+                            type="monotone"
                             stroke="#f97602"
                             strokeWidth={2.5}
                             fill="url(#dcaValueGrad)"
@@ -3132,13 +3176,13 @@ export default function DcaExperience() {
       )}
 
       {section === 'dashboard' && (
-        <div className="space-y-5">
+        <div className="space-y-6">
           <div className="flex flex-wrap items-end justify-between gap-3">
             <div>
-              <h2 className="mt-2 text-2xl font-bold text-zinc-900">{t.dashboard.heading}</h2>
+              <h2 className="mt-2 text-2xl font-bold tracking-tight text-zinc-950">{t.dashboard.heading}</h2>
             </div>
             <div className="flex flex-wrap gap-2 items-center">
-              <label className="flex min-h-11 items-center gap-2 rounded-xl border border-zinc-300 bg-white px-3 text-sm text-zinc-600">
+              <label className="flex min-h-11 items-center gap-2 rounded-xl border border-zinc-200 bg-white/90 px-3 shadow-sm text-sm text-zinc-600">
                 <span className="font-semibold">{t.dashboard.portfolio_label}</span>
                 <select
                   className="max-w-48 bg-transparent font-semibold text-zinc-900 outline-none"
@@ -3154,15 +3198,15 @@ export default function DcaExperience() {
               <button
                 type="button"
                 onClick={() => setConnectWalletOpen(true)}
-                className="inline-flex min-h-11 items-center gap-2 rounded-xl border border-[#f97602] bg-orange-50 px-4 text-sm font-semibold text-[#f97602] shadow-xs hover:bg-orange-100 transition-colors"
+                className="inline-flex min-h-11 items-center gap-2 rounded-xl border border-orange-200 bg-orange-50/80 px-4 text-sm font-semibold text-[#e96b00] shadow-sm transition hover:-translate-y-0.5 hover:bg-orange-100"
               >
                 <Wallet className="h-4 w-4" aria-hidden="true" />
                 {t.dashboard.btn_connect_wallet}
               </button>
-              <button type="button" onClick={exportPurchases} disabled={!purchases.length} className="inline-flex min-h-11 items-center gap-2 rounded-xl border border-zinc-300 bg-white px-4 text-sm font-semibold text-zinc-700 shadow-xs hover:bg-zinc-50 disabled:opacity-40">
+              <button type="button" onClick={exportPurchases} disabled={!purchases.length} className="inline-flex min-h-11 items-center gap-2 rounded-xl border border-zinc-200 bg-white px-4 text-sm font-semibold text-zinc-700 shadow-sm transition hover:-translate-y-0.5 hover:border-orange-200 hover:bg-orange-50/40 disabled:cursor-not-allowed disabled:opacity-40">
                 <Download className="h-4 w-4" aria-hidden="true" /> {t.dashboard.btn_export_csv}
               </button>
-              <label className="inline-flex min-h-11 cursor-pointer items-center gap-2 rounded-xl border border-zinc-300 bg-white px-4 text-sm font-semibold text-zinc-700 shadow-xs hover:bg-zinc-50">
+              <label className="inline-flex min-h-11 cursor-pointer items-center gap-2 rounded-xl border border-zinc-200 bg-white px-4 text-sm font-semibold text-zinc-700 shadow-sm transition hover:-translate-y-0.5 hover:border-orange-200 hover:bg-orange-50/40">
                 <Plus className="h-4 w-4" aria-hidden="true" />
                 {t.dca_updates.import_csv}
                 <input type="file" accept=".csv,text/csv" className="hidden" onChange={(event) => void importPurchases(event)} />
@@ -4060,11 +4104,11 @@ export default function DcaExperience() {
       )}
 
       {section === 'market' && (
-        <div className="space-y-5">
+        <div className="space-y-6">
           <div className="flex flex-wrap items-end justify-between gap-3">
             <div>
               <p className="text-xs font-bold uppercase tracking-[0.16em] text-[#f97602]">{t.market.badge}</p>
-              <h2 className="mt-2 text-2xl font-bold text-zinc-900">{t.market.heading}</h2>
+              <h2 className="mt-2 text-2xl font-bold tracking-tight text-zinc-950">{t.market.heading}</h2>
             </div>
             <div className="flex flex-wrap items-center gap-3">
               <label className="flex items-center gap-2 text-xs font-medium text-zinc-600">
@@ -4073,7 +4117,7 @@ export default function DcaExperience() {
                   aria-label={t.market.currency_label}
                   value={marketCurrency}
                   onChange={(event) => setMarketCurrency(event.target.value)}
-                  className="min-h-10 rounded-xl border border-zinc-200 bg-white px-3 text-sm text-zinc-800"
+                  className="min-h-10 rounded-xl border border-zinc-200 bg-white px-3 text-sm font-semibold text-zinc-800 shadow-sm outline-none transition focus:border-orange-300 focus:ring-4 focus:ring-orange-500/10"
                 >
                   {[
                     ['usd', 'USD'],
@@ -4083,7 +4127,7 @@ export default function DcaExperience() {
                 </select>
               </label>
               <div
-                className="flex flex-wrap items-center gap-1 rounded-xl border border-zinc-200 bg-white p-1"
+                className="flex flex-wrap items-center gap-1 rounded-xl border border-zinc-200/80 bg-white/90 p-1 shadow-sm"
                 role="group"
                 aria-label={t.market.range_label}
               >
@@ -4104,8 +4148,8 @@ export default function DcaExperience() {
                     onClick={() => setMarketDays(range.value)}
                     className={`rounded-lg px-2.5 py-1.5 text-xs font-semibold transition sm:px-3 ${
                       marketDays === range.value
-                        ? 'bg-[#f97602] text-white shadow-sm'
-                        : 'text-zinc-500 hover:bg-zinc-100 hover:text-zinc-900'
+                        ? 'bg-gradient-to-br from-orange-500 to-[#e96b00] text-white shadow-sm'
+                        : 'text-zinc-500 hover:bg-orange-50 hover:text-zinc-900'
                     }`}
                   >
                     {range.label}
@@ -4653,6 +4697,34 @@ export default function DcaExperience() {
                   : `${new Intl.NumberFormat('en-US', { notation: 'compact', maximumFractionDigits: 2 }).format(marketInsights.mempool.virtualSizeBytes)} vB`}
               />
             </div>
+            <div className="mt-5 border-t border-zinc-100 pt-4">
+              <div className="mb-3 flex flex-wrap items-baseline justify-between gap-2">
+                <h4 className="text-sm font-semibold text-zinc-800">{t.market.fee_rates_title}</h4>
+                {marketInsights?.mempool.feeEstimates.updatedAt && (
+                  <time className="text-[11px] text-zinc-500" dateTime={marketInsights.mempool.feeEstimates.updatedAt}>
+                    {t.market.fee_rates_updated} {formatMarketTimestamp(marketInsights.mempool.feeEstimates.updatedAt)}
+                  </time>
+                )}
+              </div>
+              <div className="grid gap-3 sm:grid-cols-3">
+                <MetricPanel
+                  label={t.market.fee_next_block}
+                  value={formatFeeRate(marketInsights?.mempool.feeEstimates.nextBlockSatVb)}
+                  className="p-3"
+                />
+                <MetricPanel
+                  label={t.market.fee_three_blocks}
+                  value={formatFeeRate(marketInsights?.mempool.feeEstimates.threeBlocksSatVb)}
+                  className="p-3"
+                />
+                <MetricPanel
+                  label={t.market.fee_six_blocks}
+                  value={formatFeeRate(marketInsights?.mempool.feeEstimates.sixBlocksSatVb)}
+                  className="p-3"
+                />
+              </div>
+              <p className="mt-2 text-xs text-zinc-500">{t.market.fee_rates_note}</p>
+            </div>
           </Panel>
 
           <section aria-labelledby="market-onchain-heading" className="space-y-3">
@@ -4737,9 +4809,9 @@ function Metric({
   value: string;
 }) {
   return (
-    <div className="min-w-0 rounded-xl border border-zinc-200 bg-zinc-50/70 p-3">
-      <p className="text-xs font-medium text-zinc-500">{label}</p>
-      <p className="mt-1 break-words text-base font-bold text-zinc-900">{value}</p>
+    <div className="min-w-0 rounded-2xl border border-zinc-200/80 bg-gradient-to-br from-white to-zinc-50/80 p-4 shadow-[0_3px_10px_rgba(15,23,42,0.025)]">
+      <p className="text-xs font-medium leading-5 text-zinc-500">{label}</p>
+      <p className="mt-1 break-words text-base font-bold tracking-tight text-zinc-950 tabular-nums">{value}</p>
     </div>
   );
 }
@@ -4758,10 +4830,10 @@ function MetricPanel({
   className?: string;
 }) {
   return (
-    <Panel className={cn('p-4 bg-white border-zinc-200 shadow-xs', className)}>
-      <p className="text-xs font-medium text-zinc-500">{label}</p>
-      <p className={cn('mt-2 break-words text-xl font-bold', valueClassName ?? 'text-zinc-900')}>{value}</p>
-      {detail && <p className="mt-1 text-xs text-zinc-500">{detail}</p>}
+    <Panel className={cn('rounded-2xl border-zinc-200/80 bg-gradient-to-br from-white to-zinc-50/60 p-4 shadow-[0_4px_14px_rgba(15,23,42,0.035)] transition-shadow hover:shadow-[0_8px_20px_rgba(15,23,42,0.07)]', className)}>
+      <p className="text-xs font-medium leading-5 text-zinc-500">{label}</p>
+      <p className={cn('mt-2 break-words text-xl font-bold tracking-tight tabular-nums', valueClassName ?? 'text-zinc-950')}>{value}</p>
+      {detail && <p className="mt-1.5 text-xs leading-5 text-zinc-500">{detail}</p>}
     </Panel>
   );
 }
@@ -4783,7 +4855,7 @@ function MarketSnapshot({
   const t = useMemo(() => getDcaCopy(language), [language]);
 
   return (
-    <Panel className="flex min-h-[230px] flex-col border-zinc-200 bg-white">
+    <Panel className="flex min-h-[230px] flex-col border-orange-100/80 bg-gradient-to-br from-white via-white to-orange-50/50">
       <div className="flex items-center justify-between gap-3">
         <div>
           <p className="text-xs font-bold uppercase tracking-[0.14em] text-zinc-500">{t.market.snapshot_label}</p>
@@ -4795,7 +4867,7 @@ function MarketSnapshot({
         <p className="mt-6 animate-pulse text-2xl font-bold text-zinc-400">{t.market.snapshot_loading}</p>
       ) : market ? (
         <>
-          <p className={`mt-4 text-3xl font-bold tracking-tight ${(market.change24h ?? 0) >= 0 ? 'text-emerald-600' : 'text-rose-600'}`}>{formatCurrency(market.currentPrice)}</p>
+          <p className={`mt-4 text-4xl font-bold tracking-[-0.04em] tabular-nums ${(market.change24h ?? 0) >= 0 ? 'text-emerald-600' : 'text-rose-600'}`}>{formatCurrency(market.currentPrice)}</p>
           <p className="mt-2 flex items-center gap-1 text-sm font-semibold">
             {(market.change24h ?? 0) >= 0 ? <ArrowUpRight className={`h-4 w-4 ${(market.change24h ?? 0) >= 0 ? 'text-emerald-600' : 'text-rose-600'}`} /> : <ArrowDownRight className={`h-4 w-4 ${(market.change24h ?? 0) >= 0 ? 'text-emerald-600' : 'text-rose-600'}`} />}
             {market.change24h == null ? (
@@ -4838,11 +4910,11 @@ function InfoCard({
   onClick: () => void;
 }) {
   return (
-    <Panel className="flex h-full flex-col border-zinc-200 bg-white shadow-xs transition-colors hover:border-orange-300/60">
+    <Panel className="group flex h-full flex-col border-zinc-200/80 bg-gradient-to-br from-white to-orange-50/20 shadow-[0_5px_18px_rgba(15,23,42,0.04)] transition duration-200 hover:-translate-y-1 hover:border-orange-200 hover:shadow-[0_14px_30px_rgba(15,23,42,0.09)]">
       <p className="text-xs font-bold tracking-[0.16em] text-[#f97602]">{number}</p>
-      <h3 className="mt-2 text-lg font-bold text-zinc-900">{title}</h3>
+      <h3 className="mt-2 text-lg font-bold tracking-tight text-zinc-950">{title}</h3>
       <p className="mt-2 text-sm leading-6 text-zinc-600">{description}</p>
-      <button type="button" onClick={onClick} className="mt-auto inline-flex min-h-10 items-center gap-2 pt-4 text-sm font-semibold text-[#f97602] hover:text-[#d46200]">
+      <button type="button" onClick={onClick} className="mt-auto inline-flex min-h-10 items-center gap-2 pt-4 text-sm font-semibold text-[#f97602] transition-colors group-hover:text-[#d46200] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-orange-500/30">
         {action} <ArrowRight className="h-4 w-4" aria-hidden="true" />
       </button>
     </Panel>

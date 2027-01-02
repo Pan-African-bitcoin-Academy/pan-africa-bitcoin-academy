@@ -20,11 +20,20 @@ function finiteNumber(value: unknown): number | null {
   return typeof value === 'number' && Number.isFinite(value) ? value : null;
 }
 
-async function fetchOptionalJson(url: string, label: string): Promise<unknown | null> {
+function nonNegativeNumber(value: unknown): number | null {
+  const number = finiteNumber(value);
+  return number != null && number >= 0 ? number : null;
+}
+
+async function fetchOptionalJson(
+  url: string,
+  label: string,
+  revalidateSeconds = 300,
+): Promise<unknown | null> {
   try {
     const response = await fetch(url, {
       headers: { Accept: 'application/json' },
-      next: { revalidate: 300 },
+      next: { revalidate: revalidateSeconds },
       signal: AbortSignal.timeout(10_000),
     });
     if (!response.ok) {
@@ -101,6 +110,7 @@ export async function GET() {
     activeAddressesValue,
     transactionFeesValue,
     difficultyChartValue,
+    recommendedFeesValue,
     mempoolValue,
     blocksValue,
   ] = await Promise.all([
@@ -109,11 +119,19 @@ export async function GET() {
     fetchOptionalJson(`${BLOCKCHAIN_API}/charts/n-unique-addresses?timespan=30days&format=json&cors=true`, 'Active-address count'),
     fetchOptionalJson(`${BLOCKCHAIN_API}/charts/transaction-fees?timespan=30days&format=json`, 'Daily transaction fees'),
     fetchOptionalJson(`${BLOCKCHAIN_API}/charts/difficulty?timespan=30days&format=json&cors=true`, 'Historical mining difficulty'),
+    fetchOptionalJson(`${MEMPOOL_API}/v1/fees/recommended`, 'Recommended Bitcoin transaction fees', 60),
     fetchOptionalJson(`${MEMPOOL_API}/mempool`, 'Bitcoin mempool'),
     fetchOptionalJson(`${MEMPOOL_API}/blocks`, 'Recent Bitcoin blocks'),
   ]);
 
   const mempool = asRecord(mempoolValue);
+  const recommendedFees = asRecord(recommendedFeesValue);
+  const feeEstimates = {
+    nextBlockSatVb: nonNegativeNumber(recommendedFees?.fastestFee),
+    threeBlocksSatVb: nonNegativeNumber(recommendedFees?.halfHourFee),
+    sixBlocksSatVb: nonNegativeNumber(recommendedFees?.hourFee),
+  };
+  const hasFeeEstimates = Object.values(feeEstimates).some((value) => value != null && value >= 0);
   const latestBlock = Array.isArray(blocksValue) ? asRecord(blocksValue[0]) : null;
   const supply = blockHeight == null ? null : getBitcoinSupplyAtHeight(blockHeight);
   const issuedBtc = supply?.issuedBtc ?? null;
@@ -143,8 +161,12 @@ export async function GET() {
       mempool: {
         transactionCount: finiteNumber(mempool?.count),
         virtualSizeBytes: finiteNumber(mempool?.vsize),
+        feeEstimates: {
+          ...feeEstimates,
+          updatedAt: hasFeeEstimates ? new Date().toISOString() : null,
+        },
       },
     },
-    { headers: { 'Cache-Control': 'public, s-maxage=300, stale-while-revalidate=600' } },
+    { headers: { 'Cache-Control': 'public, s-maxage=60, stale-while-revalidate=120' } },
   );
 }

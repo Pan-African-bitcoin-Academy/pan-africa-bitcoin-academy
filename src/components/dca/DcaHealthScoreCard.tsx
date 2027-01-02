@@ -118,7 +118,7 @@ export function DcaHealthScoreCard({
   };
 
   return (
-    <div className="rounded-2xl border border-zinc-200 bg-white p-5 shadow-xs space-y-6">
+    <div className="space-y-6 rounded-3xl border border-zinc-200/80 bg-white p-5 shadow-[0_8px_28px_rgba(15,23,42,0.055)] sm:p-6">
       {/* Top Header & Window Selector */}
       <div className="flex flex-wrap items-center justify-between gap-3 border-b border-zinc-100 pb-4">
         <div className="flex items-center gap-2.5">
@@ -131,7 +131,7 @@ export function DcaHealthScoreCard({
         </div>
 
         {/* Rolling Time Window Tabs */}
-        <div className="flex rounded-lg border border-zinc-200 p-1 bg-zinc-50 text-xs">
+        <div className="flex rounded-xl border border-zinc-200/80 p-1 bg-zinc-50/80 text-xs">
           {([30, 90, 180] as const).map((days) => (
             <button
               key={days}
@@ -139,7 +139,7 @@ export function DcaHealthScoreCard({
               onClick={() => setWindowDays(days)}
               className={`rounded-md px-3 py-1 font-medium transition cursor-pointer ${
                 windowDays === days
-                  ? 'bg-white text-zinc-900 shadow-xs font-semibold'
+                  ? 'bg-white text-zinc-900 shadow-sm font-semibold'
                   : 'text-zinc-500 hover:text-zinc-900'
               }`}
             >
@@ -152,7 +152,7 @@ export function DcaHealthScoreCard({
       {/* Main Score Hero Section */}
       <div className="grid gap-6 md:grid-cols-[200px_1fr] items-center">
         {/* Circular Gauge / Badge */}
-        <div className="flex flex-col items-center justify-center text-center p-4 rounded-2xl border border-zinc-100 bg-zinc-50/60">
+        <div className="flex flex-col items-center justify-center text-center p-5 rounded-3xl border border-zinc-200/70 bg-gradient-to-br from-white to-orange-50/40 shadow-[0_4px_14px_rgba(15,23,42,0.035)]">
           <span className="text-xs font-semibold text-zinc-500 uppercase tracking-wider">
             {hs.overall_health}
           </span>

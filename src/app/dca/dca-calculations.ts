@@ -29,6 +29,55 @@ export interface DcaSimulation {
   skippedPurchases: number;
 }
 
+export interface HistoricalValuePoint {
+  date: string;
+  price: number;
+  cumulativeContribution: number;
+  cumulativeBtc: number;
+  portfolioValue: number;
+  historicalValue: number;
+}
+
+export function buildHistoricalValueSeries(
+  purchases: ScheduledPurchase[],
+  prices: PricePoint[],
+  startDate: string,
+  endDate: string,
+  endPrice: number,
+): HistoricalValuePoint[] {
+  const start = parseDate(startDate).getTime();
+  const end = parseDate(endDate).getTime() + DAY_MS - 1;
+  if (!Number.isFinite(start) || !Number.isFinite(end)) return [];
+
+  const orderedPurchases = [...purchases].sort((left, right) => left.date.localeCompare(right.date));
+  const orderedPrices = [...prices]
+    .filter((point) => point.timestamp >= start && point.timestamp <= end && point.price > 0)
+    .sort((left, right) => left.timestamp - right.timestamp);
+  let purchaseIndex = 0;
+  let cumulativeContribution = 0;
+  let cumulativeBtc = 0;
+
+  return orderedPrices.flatMap((point) => {
+    const date = toDateInputValue(new Date(point.timestamp));
+    while (orderedPurchases[purchaseIndex]?.date <= date) {
+      const purchase = orderedPurchases[purchaseIndex];
+      cumulativeContribution = purchase.cumulativeContribution;
+      cumulativeBtc = purchase.cumulativeBtc;
+      purchaseIndex += 1;
+    }
+    if (purchaseIndex === 0) return [];
+
+    return [{
+      date,
+      price: point.price,
+      cumulativeContribution,
+      cumulativeBtc,
+      portfolioValue: cumulativeBtc * endPrice,
+      historicalValue: cumulativeBtc * point.price,
+    }];
+  });
+}
+
 export function simulateLumpSum({
   startDate,
   endDate,
