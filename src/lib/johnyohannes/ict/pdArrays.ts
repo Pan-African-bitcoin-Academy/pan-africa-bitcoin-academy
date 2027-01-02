@@ -193,11 +193,21 @@ export function detectPDArrays(
       const midpoint = (upper + lower) / 2;
       const later = closed.slice(eventIdx + 1);
 
-      const broken = later.some((l) =>
+      const brokenIdx = later.findIndex((l) =>
         event.direction === "BULLISH" ? l.close < lower : l.close > upper,
       );
+      const broken = brokenIdx !== -1;
       const tested = later.some((l) => l.low <= upper && l.high >= lower);
-      const producedFvg = fvgs.some((f) => Math.abs(Date.parse(f.formationTime) - Date.parse(event.time)) <= 3 * 86_400_000);
+      const obTimeMs = Date.parse(c.time);
+      const eventTimeMs = Date.parse(event.time);
+      const producedFvg = fvgs.some((f) => {
+        const fMs = Date.parse(f.formationTime);
+        const sameDir =
+          event.direction === "BULLISH"
+            ? f.type.startsWith("BULLISH")
+            : f.type.startsWith("BEARISH");
+        return sameDir && fMs >= obTimeMs && fMs <= eventTimeMs + Math.max(3_600_000, eventTimeMs - obTimeMs);
+      });
       const rel = classifyRelevance(currentPrice, lower, upper, midpoint);
 
       let obScore = 35;
@@ -208,21 +218,29 @@ export function detectPDArrays(
       if (rel.relevance === "IMMEDIATELY_ACTIONABLE") obScore += 10;
 
       if (broken) {
-        arrays.push({
-          id: `${timeframe}-BRK-${c.time}`,
-          kind: "BREAKER_BLOCK",
-          direction: event.direction === "BULLISH" ? "BEARISH" : "BULLISH",
-          upper,
-          lower,
-          midpoint,
-          formationTime: c.time,
-          timeframe,
-          mitigationStatus: "UNMITIGATED",
-          justification: `Failed ${event.direction.toLowerCase()} order block after close through [${lower.toFixed(2)} - ${upper.toFixed(2)}]${producedFvg ? " with FVG" : ""}.`,
-          distanceFromPrice: Number((currentPrice - midpoint).toFixed(2)),
-          ...rel,
-          qualityScore: Math.min(100, obScore),
-        });
+        const afterBreak = later.slice(brokenIdx + 1);
+        const breakerDir = event.direction === "BULLISH" ? "BEARISH" : "BULLISH";
+        const breakerMitigated = afterBreak.some((l) =>
+          breakerDir === "BEARISH" ? l.close > upper : l.close < lower,
+        );
+        if (!breakerMitigated) {
+          const breakerTested = afterBreak.some((l) => l.low <= upper && l.high >= lower);
+          arrays.push({
+            id: `${timeframe}-BRK-${c.time}`,
+            kind: "BREAKER_BLOCK",
+            direction: breakerDir,
+            upper,
+            lower,
+            midpoint,
+            formationTime: c.time,
+            timeframe,
+            mitigationStatus: breakerTested ? "TESTED" : "UNMITIGATED",
+            justification: `Failed ${event.direction.toLowerCase()} order block after close through [${lower.toFixed(2)} - ${upper.toFixed(2)}]${producedFvg ? " with FVG" : ""}.`,
+            distanceFromPrice: Number((currentPrice - midpoint).toFixed(2)),
+            ...rel,
+            qualityScore: Math.min(100, obScore),
+          });
+        }
       } else {
         arrays.push({
           id: `${timeframe}-OB-${c.time}`,

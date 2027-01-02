@@ -157,7 +157,9 @@ export function detectMarketStructure(
     const lastLow = priorLows[priorLows.length - 1];
 
     if (lastHigh && candle.close > lastHigh.price) {
-      brokenSwingIds.add(lastHigh.id);
+      for (const h of priorHighs) {
+        if (candle.close > h.price) brokenSwingIds.add(h.id);
+      }
       const kind: "BOS" | "MSS" = trend === "BEARISH" ? "MSS" : "BOS";
       trend = "BULLISH";
       events.push({
@@ -174,7 +176,9 @@ export function detectMarketStructure(
             : `Body close above swing high (${lastHigh.price.toFixed(2)}) confirmed bullish continuation (BOS).`,
       });
     } else if (lastLow && candle.close < lastLow.price) {
-      brokenSwingIds.add(lastLow.id);
+      for (const l of priorLows) {
+        if (candle.close < l.price) brokenSwingIds.add(l.id);
+      }
       const kind: "BOS" | "MSS" = trend === "BULLISH" ? "MSS" : "BOS";
       trend = "BEARISH";
       events.push({

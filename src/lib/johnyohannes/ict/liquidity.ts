@@ -279,9 +279,13 @@ export function detectLiquidityPools(params: {
     .filter((p) => p.side === "SSL" && p.price < currentPrice && p.status === "UNTOUCHED")
     .sort((a, b) => rankPoolScore(b) - rankPoolScore(a));
 
+  const sortedSweeps = [...sweeps].sort(
+    (a, b) => Date.parse(a.sweepTime) - Date.parse(b.sweepTime),
+  );
+
   return {
     pools,
-    sweeps: sweeps.slice(-10),
+    sweeps: sortedSweeps.slice(-10),
     nearestBsl: untouchedBsl[0] ?? null,
     nearestSsl: untouchedSsl[0] ?? null,
   };

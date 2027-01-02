@@ -107,7 +107,7 @@ export async function GET() {
     fetchOptionalText(`${BLOCKCHAIN_API}/q/getblockcount?cors=true`, 'Bitcoin block-height'),
     fetchOptionalJson(`${BLOCKCHAIN_API}/charts/n-transactions?timespan=30days&format=json&cors=true`, 'Daily transaction count'),
     fetchOptionalJson(`${BLOCKCHAIN_API}/charts/n-unique-addresses?timespan=30days&format=json&cors=true`, 'Active-address count'),
-    fetchOptionalJson(`${BLOCKCHAIN_API}/charts/transaction-fees?timespan=30days&format=json&cors=true`, 'Daily transaction fees'),
+    fetchOptionalJson(`${BLOCKCHAIN_API}/charts/transaction-fees?timespan=30days&format=json`, 'Daily transaction fees'),
     fetchOptionalJson(`${BLOCKCHAIN_API}/charts/difficulty?timespan=30days&format=json&cors=true`, 'Historical mining difficulty'),
     fetchOptionalJson(`${MEMPOOL_API}/mempool`, 'Bitcoin mempool'),
     fetchOptionalJson(`${MEMPOOL_API}/blocks`, 'Recent Bitcoin blocks'),
